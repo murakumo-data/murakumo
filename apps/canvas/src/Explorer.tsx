@@ -162,7 +162,7 @@ export function Explorer(props: Props) {
               <div className={off ? 'tree-row tree-row--group tree-row--off' : 'tree-row tree-row--group'}>
                 <Twisty open={isOpen(key)} onClick={() => toggle(key)} />
                 <span className={`dot dot--${layer}`} />
-                <span className="tree-row__label">{layer}</span>
+                <span className="tree-row__label">{layer === 'raw' ? 'raw → staging' : layer}</span>
                 <span className="tree-row__count">{list.length}</span>
                 <button
                   className="icon-button icon-button--small"

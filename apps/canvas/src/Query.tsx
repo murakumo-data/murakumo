@@ -9,6 +9,16 @@ import { recall, remember } from './storage'
 // anywhere DuckDB can read them. Nothing it runs can change data: the server refuses anything
 // but SELECT, DESCRIBE and SHOW.
 
+// Why a stage's tables are listed before they exist: loading fills raw, a build makes the rest.
+const BUILT_BY: Record<string, string> = {
+  raw: 'Not loaded yet: Fetch and load fills raw.',
+  staging: 'Not built yet. Staging views are made from raw when you Build; Fetch and load fills raw only.',
+  quarantine: 'Not built yet: Build makes them with staging.',
+  intermediate: 'Not built yet: Build makes them.',
+  marts: 'Not built yet: Build makes them.',
+  snapshot: 'Not built yet: Build takes the first snapshot.',
+}
+
 const STAGES = ['source', 'landed', 'raw', 'staging', 'quarantine', 'intermediate', 'marts', 'semantic', 'snapshot', 'lake', 'audit']
 
 export function cell(value: unknown): string {
@@ -112,7 +122,8 @@ export function QueryPanel({
       void run(focus.sql, 'warehouse')
       return
     }
-    const own = targets.filter((t) => t.entity?.toLowerCase() === focus.entity.toLowerCase())
+    // Only what exists: staging that is not built yet would fail.
+    const own = targets.filter((t) => t.entity?.toLowerCase() === focus.entity.toLowerCase() && t.built !== false)
     const best = own.find((t) => t.stage === 'marts' || t.stage === 'intermediate') ?? own.find((t) => t.stage === 'staging') ?? own[0]
     if (best) {
       setFilter(focus.entity)
@@ -292,12 +303,22 @@ export function QueryPanel({
         {grouped.map(({ stage, items }) => (
           <div key={stage}>
             <h5 className="query__stage">{stage}</h5>
+            {items.every((t) => t.built === false) && (
+              <p className="muted small query__unbuilt">
+                {BUILT_BY[stage] ?? 'Not built yet.'}
+              </p>
+            )}
             <ul className="query__list">
               {items.map((t) => (
                 <li key={`${t.engine}:${t.label}`}>
-                  <button className="link" title={t.note ?? t.sql} onClick={() => pick(t, true)}>
+                  <button
+                    className={`link${t.built === false ? ' query__target--unbuilt' : ''}`}
+                    title={t.built === false ? `Not built yet: Build makes it. ${t.sql}` : (t.note ?? t.sql)}
+                    onClick={() => pick(t, true)}
+                  >
                     {t.label}
                   </button>
+                  {t.built === false && <span className="muted small"> not built yet</span>}
                 </li>
               ))}
             </ul>

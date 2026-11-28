@@ -4557,6 +4557,14 @@ button.tree-row__label:not(:disabled) {
   color: var(--text-muted);
 }
 
+.query__unbuilt {
+  margin: 0 0 4px;
+}
+
+.query__target--unbuilt {
+  opacity: 0.6;
+}
+
 .query__list {
   list-style: none;
   margin: 0;
@@ -5445,4 +5453,21 @@ button.mapping__sources code {
 .column-details__label {
   color: var(--text-muted);
   font-size: 12px;
+}
+
+.inspector__staging {
+  margin: 4px 0 8px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--staging);
+  background: var(--surface-2);
+  border-radius: 4px;
+}
+
+.inspector__staging p {
+  margin: 0 0 4px;
+  overflow-wrap: anywhere;
+}
+
+.inspector__staging p:last-child {
+  margin-bottom: 0;
 }

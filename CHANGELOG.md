@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+**Changed**
+
+- **A raw table says it is staging too.** Its box reads *raw → staging*, the Explorer's layer
+  *raw → staging*, and the inspector names both its raw table (**From the source**) and its
+  staging view (**In staging**, `stg_<source>__<table>`), which a build makes from it with the
+  names and types set in the box. Relationships drawn between raw tables are checked on the
+  staging views, and **+ From a source table** says a raw table's columns are read from its
+  staging view. Adding a table offers *raw → staging* and *staging (your own)*, with what the
+  second is for.
+
+**Fixed**
+
+- **Querying a staging table before a build said only that the schema does not exist.** Query
+  now marks the tables a build makes as *not built yet* until they are (DuckDB), and querying one
+  says that Fetch and load fills raw only and Build makes the rest. The inspector's **Query**
+  button opens a table's last stage that exists.
+
 ## 1.3.3 (2026-11-28)
 
 **Added**

@@ -83,7 +83,15 @@ export type Entity = {
 
 // The query console: where a query runs, what there is to query, and what came back.
 export type QueryEngine = { engine: string; label: string }
-export type QueryTarget = { label: string; engine: string; stage: string; sql: string; entity: string | null; note: string | null }
+export type QueryTarget = {
+  label: string
+  engine: string
+  stage: string
+  sql: string
+  entity: string | null
+  note: string | null
+  built?: boolean | null // in the warehouse yet (null: not checked)
+}
 // Exploring before modelling: what is loaded, a table before it is built, and what a column joins.
 export type RawStatus = {
   tables: Record<string, { exists: boolean; rows: number | null }>
@@ -512,6 +520,7 @@ export type State = {
   model: { entities: Entity[]; relationships: Relationship[]; exposures?: Exposure[]; metrics?: Metric[] } | null
   layout: Record<string, Position>
   canvas: CanvasSettings
+  staging?: Record<string, string> // each raw table's staging view, which everything after it reads
   domains: Domain[]
   sources: SourceInfo[]
   orchestration: Orchestration | null
