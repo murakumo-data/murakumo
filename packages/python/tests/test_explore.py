@@ -184,3 +184,23 @@ def test_the_canvas_knows_each_raw_tables_staging_view():
     names = state(COMMERCE)["staging"]
     assert names["orders"] == "stg_tpch_erp__orders"
     assert "dim_customer" not in names  # only raw tables have one
+
+
+def test_relationships_are_suggested_from_names_and_confirmed_by_the_data(loaded):
+    """A relationship the model lost is found again from names and confirmed on the loaded rows;
+    a pair whose names match but whose values do not is offered, not confirmed."""
+    from murakumo import suggest_relationships
+
+    model = loaded.model
+    kept = list(model.relationships)
+    try:
+        model.relationships = [r for r in kept if not (r.from_ == "orders" and r.to == "customer")]
+        found = {s["key"]: s for s in suggest_relationships.suggest(loaded)["suggestions"]}
+    finally:
+        model.relationships = kept
+    orders = found["orders.o_custkey>customer.c_custkey"]
+    assert orders["status"] == "confirmed" and orders["found"] >= suggest_relationships.CONFIRM
+    assert orders["unique"] and orders["source"] == "name" and orders["sampled"] >= suggest_relationships.ENOUGH
+    weather = found["weather_daily.location_key>taxi_zone_lookup.locationid"]
+    assert weather["status"] != "confirmed", weather["reason"]
+    assert not any(s["status"] == "confirmed" for k, s in found.items() if k != orders["key"])

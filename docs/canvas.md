@@ -90,6 +90,8 @@ wrong (problems always show), and every setting is a click away.
   **Put them back**.
 - **Show tables your way.** All columns, keys only, names only, or each table's description (⌘1
   to ⌘4). Each table's ▾ collapses it to its name and "+12 columns"; lines then meet its header.
+  Keys only shows every table's key and the columns its relationships use, collapsed or not, so
+  it is the way to see how wide tables join.
   The slider button beside the view modes collapses every table with more than a number of
   columns, or all of them. Collapsed tables are saved in `model/layout.yaml`, so the team sees
   the same.
@@ -132,6 +134,22 @@ wrong (problems always show), and every setting is a click away.
   and press Alt+↑ or Alt+↓. Generated tables and dbt models list columns in the new order. Tables
   that already exist keep theirs, because no warehouse reorders columns in place; the Changes
   panel says so, and nothing needs a migration.
+- **Suggested relationships.** The light bulb on the rail (or **Suggestions** in a table's
+  Relationships section, for that table) lists the relationships the model does not have yet,
+  each with its proof. They come from two places:
+  - **What the source defines.** For Dynamics, each table's lookups as Dynamics itself defines
+    them (`vrp_productid` points to `product.productid`), read from its metadata: not a guess.
+    A lookup that can point to several tables (`customerid`: account or contact) is listed
+    once for each.
+  - **Names.** For other sources, a column whose name means another table's whole key
+    (`o_custkey` and `customer.c_custkey`).
+
+  Each is then checked on the loaded data: the share of a sample of its distinct values found
+  in the other column, and whether that column is unique. **Confirmed** needs at least 90%
+  found in a unique column (and, from names alone, at least 20 values to judge by); **Add all**
+  adds the confirmed ones as one change. **Not confirmed** says what fell short; **Not checked
+  yet** says what to load first. **Set aside** keeps one from being suggested again, for
+  everyone (it is kept in `model/layout.yaml`).
 - **Add a relationship.** Press R (or the line icon on the rail) and pick both tables and
   columns; or, in the inspector's **Relationships** section, click **+ Relationship** and pick the
   table it points to, the column and the cardinality. Choosing the table fills in its key as the

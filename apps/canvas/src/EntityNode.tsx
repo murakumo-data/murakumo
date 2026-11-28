@@ -34,7 +34,8 @@ export function EntityNode({ data, selected }: NodeProps<EntityNodeType>) {
   const { entity, foreignKeys, errors, warnings, linked, domainColour, lineage, faded, view, collapsed } = data
   const columns = visibleColumns(entity, view, collapsed, foreignKeys, data.flash)
   const hiddenCount = entity.attributes.length - columns.length
-  const canToggle = data.onToggleCollapsed && view !== 'names' && view !== 'descriptions'
+  // Collapsing matters only with every column shown: keys only shows a table's keys either way.
+  const canToggle = data.onToggleCollapsed && view === 'all'
   const style: CSSProperties = {}
   if (domainColour) style.boxShadow = `0 0 0 3px ${domainColour}`
   if (data.labelColour) (style as Record<string, string>)['--layer'] = data.labelColour

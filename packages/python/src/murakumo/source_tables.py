@@ -183,10 +183,15 @@ def add(
         wanted = [c for c in (key, dynamics.WATERMARK) if c and c in present and c not in wanted] + wanted
     # Named as they land: a label is its column's name and _label.
     rows = [{extract.column_name(k) if dynamics.is_label(k) else k: r.get(k) for k in wanted} for r in records]
+    existing = project.model.entity(table)
+    had = list(existing.attributes) if existing is not None else []
     report = merge(project, import_records(rows, safe_name(declaration.name, "source"), table))
     entity = project.model.entity(table)
     if entity is None:
         raise SourceTableError(f"{table} could not be made")
+    if had:  # adding columns keeps the ones the table has: the sample is not all of it
+        now = {a.name.lower(): a for a in entity.attributes}
+        entity.attributes = [now.pop(a.name.lower(), a) for a in had] + list(now.values())
     if is_dynamics:
         dynamics.shape(entity, entity_set or table, logical_name)
     new_connection = None

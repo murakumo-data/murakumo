@@ -9,6 +9,7 @@ import { DiagramChips } from './Diagrams'
 import { ColumnValues, DataTab, RelatedColumns } from './Explore'
 import { primaryKey } from './column-rank'
 import { ColumnSearch } from './ColumnSearch'
+import { SuggestedRelationships } from './SuggestedRelationships'
 import { KIND_WORDS, LAYER_WORDS, useMode } from './mode'
 import { LabelSelect } from './Labels'
 import { QualitySection } from './Rules'
@@ -1379,6 +1380,7 @@ function Relationships({ state, entity, run }: { state: State; entity: Entity; r
   )
   const others = (state.model?.entities ?? []).filter((e) => e.id !== entity.id)
   const [adding, setAdding] = useState(false)
+  const [suggesting, setSuggesting] = useState(false)
   const [draft, setDraft] = useState({ column: '', to: '', toColumn: '', cardinality: 'many_to_one' })
   const target = others.find((e) => e.name === draft.to)
   const valid = draft.column && target && draft.toColumn
@@ -1405,12 +1407,20 @@ function Relationships({ state, entity, run }: { state: State; entity: Entity; r
         <h3 className="section__title">
           Relationships <span className="muted">{relationships.length}</span>
         </h3>
-        {state.editable && !adding && (
-          <button className="button button--small" onClick={() => setAdding(true)}>
-            + Relationship
-          </button>
+        {!adding && (
+          <span className="section__buttons">
+            <button className="button button--small" title="Relationships the source defines or the names suggest, checked on the data" onClick={() => setSuggesting(true)}>
+              Suggestions
+            </button>
+            {state.editable && (
+              <button className="button button--small" onClick={() => setAdding(true)}>
+                + Relationship
+              </button>
+            )}
+          </span>
         )}
       </div>
+      {suggesting && <SuggestedRelationships state={state} entity={entity.name} run={run} onClose={() => setSuggesting(false)} />}
       {relationships.length > 0 && (
         <ul className="keys">
           {relationships.map((r) => (

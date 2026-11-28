@@ -508,7 +508,28 @@ export type CanvasSettings = {
   colours?: Record<string, string> // table id -> label name
   notes?: Note[]
   diagrams?: Diagram[]
+  dismissed?: string[] // relationship suggestions set aside: "from.column>to.column"
 }
+
+// A relationship the model does not have yet, with the proof for it.
+export type SuggestedRelationship = {
+  key: string
+  from_entity: string
+  from_column: string
+  to_entity: string
+  to_column: string
+  source: 'dynamics' | 'name'
+  why: string
+  cardinality: string
+  status: 'confirmed' | 'unconfirmed' | 'unchecked'
+  reason: string
+  sampled: number
+  found: number | null // share of the sampled values found in the other column
+  filled: number | null // share of sampled rows with a value
+  unique: boolean | null
+  also: string[] // other tables the same lookup can point to
+}
+export type Suggestions = { suggestions: SuggestedRelationship[]; confirmed: number; problems: string[]; dismissed: number; rule: string }
 
 export type Domain = { name: string; owner: string | null; description: string | null; entities: number }
 
@@ -832,6 +853,10 @@ export const api = {
 
   addRelationship: (body: { from: string; to: string; keys: JoinKey[]; cardinality?: string }) =>
     request<State>('POST', '/relationships', body),
+  suggestedRelationships: (entity?: string) =>
+    request<Suggestions>('GET', `/relationships/suggested${entity ? `?entity=${encodeURIComponent(entity)}` : ''}`, undefined, false),
+  addSuggested: (relationships: Pick<SuggestedRelationship, 'from_entity' | 'from_column' | 'to_entity' | 'to_column' | 'cardinality'>[]) =>
+    request<State>('POST', '/relationships/suggested', { relationships }),
   updateRelationship: (id: string, changes: Record<string, unknown>) =>
     request<State>('PATCH', `/relationships/${id}`, changes),
   removeRelationship: (id: string) => request<State>('DELETE', `/relationships/${id}`),

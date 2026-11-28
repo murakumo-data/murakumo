@@ -221,6 +221,40 @@ def tables(conn: dict[str, Any]) -> list[dict[str, Any]]:
     return sorted(found, key=lambda t: (not t["custom"], str(t["label"]).lower()))
 
 
+def lookups(conn: dict[str, Any], logical_name: str) -> list[dict[str, str]]:
+    """Every lookup a table has, as Dynamics defines it: the column, the table it points to and that
+    table's column (vrp_productid → product.productid). Read from the table's many-to-one
+    relationships, so it is what Dynamics enforces, not a guess. A lookup that can point to several
+    tables (customerid: account or contact) is listed once for each."""
+    rest = extract.Rest(conn)
+    quoted = logical_name.replace("'", "''")
+    url = conn["base_url"].rstrip("/") + f"/EntityDefinitions(LogicalName='{quoted}')/ManyToOneRelationships"
+    params = {"$select": "SchemaName,ReferencingAttribute,ReferencedEntity,ReferencedAttribute"}
+    _status, _headers, data = rest.call(url, "GET", params, None)
+    found = []
+    for item in (data or {}).get("value", []):
+        attribute, target, target_attribute = (
+            item.get("ReferencingAttribute"),
+            item.get("ReferencedEntity"),
+            item.get("ReferencedAttribute"),
+        )
+        if attribute and target and target_attribute:
+            found.append(
+                {
+                    "attribute": attribute,
+                    "to": target,
+                    "to_attribute": target_attribute,
+                    "name": item.get("SchemaName") or f"{logical_name}_{attribute}",
+                }
+            )
+    return found
+
+
+def lookup_column(attribute: str) -> str:
+    """The column a lookup lands as: the Web API sends vrp_productid as _vrp_productid_value."""
+    return extract.column_name(f"_{attribute}_value")
+
+
 def sample(conn: dict[str, Any], entity_set: str, rows: int = 50) -> list[dict[str, Any]]:
     """The first rows of a table, to make its raw table from (their columns and types)."""
     rest = extract.Rest(with_labels(conn))

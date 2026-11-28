@@ -25,7 +25,8 @@ export function isCollapsed(entity: Entity, canvas: CanvasSettings): boolean {
   return Boolean(canvas.collapse_over) && entity.attributes.length > canvas.collapse_over!
 }
 
-/** The columns a table shows: none when collapsed or names-only, keys (PK and FK) in keys mode. */
+/** The columns a table shows: every one, or none when collapsed; its keys (PK and FK) in keys mode,
+ * collapsed or not, since a wide table's keys are what that view is for; none when names-only. */
 export function visibleColumns(
   entity: Entity,
   view: ViewMode,
@@ -34,11 +35,8 @@ export function visibleColumns(
   shown?: string | null, // a column to show however the table is drawn (one being pointed out)
 ) {
   if (view === 'names' || view === 'descriptions') return []
-  return entity.attributes.filter(
-    (a) =>
-      a.id === shown ||
-      (!collapsed && (view === 'all' || a.key === 'primary' || foreignKeys.has(a.name.toLowerCase()))),
-  )
+  const isKey = (a: Entity['attributes'][number]) => a.key === 'primary' || foreignKeys.has(a.name.toLowerCase())
+  return entity.attributes.filter((a) => a.id === shown || (view === 'keys' ? isKey(a) : !collapsed))
 }
 
 export function nodeHeight(entity: Entity, shown = entity.attributes.length): number {
