@@ -5481,3 +5481,73 @@ button.mapping__sources code {
   display: block;
   margin-top: 2px;
 }
+
+/* Suggested relationships ------------------------------------------------------------------------ */
+
+.suggestions {
+  width: min(680px, calc(100vw - 32px));
+}
+
+.suggestions details > summary {
+  cursor: pointer;
+  margin: 6px 0;
+}
+
+.suggestions__only {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.suggested__list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.suggested {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border);
+  border-radius: 6px;
+}
+
+.suggested--confirmed {
+  border-left-color: var(--ok);
+}
+
+.suggested--unconfirmed {
+  border-left-color: var(--warning);
+}
+
+.suggested__pair {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+
+.suggested__why {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.suggested__actions {
+  display: flex;
+  gap: 6px;
+}
+
+.badge--source {
+  color: var(--accent);
+  background: var(--info-bg);
+}
+
+.section__buttons {
+  display: flex;
+  gap: 6px;
+}

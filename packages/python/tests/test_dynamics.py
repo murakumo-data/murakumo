@@ -10,12 +10,13 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import shutil
 import stat
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 import pytest
 from typer.testing import CliRunner
@@ -44,6 +45,7 @@ LOANS = [
         "vrp_status": 100006 if i else 100000,
         "vrp_islive": bool(i),
         "_vrp_contactid_value": f"00000000-0000-0000-0000-00000000000{i}",
+        "_vrp_brokerid_value": f"ffffffff-0000-0000-0000-00000000000{i}",  # no such contact
         "modifiedon": "2026-11-01T00:00:00Z",
     }
     for i in range(2)
@@ -71,6 +73,17 @@ ENTITIES = [
     },
     {"EntitySetName": None, "LogicalName": "hidden"},
 ]
+
+
+# Each table's lookups, as Dynamics defines them (its many-to-one relationships).
+LOOKUPS = {
+    "vrp_mortgageloan": [
+        ("vrp_mortgageloan_contact", "vrp_contactid", "contact", "contactid"),
+        ("vrp_mortgageloan_broker", "vrp_brokerid", "contact", "contactid"),
+        ("vrp_mortgageloan_owninguser", "owninguser", "systemuser", "systemuserid"),  # not in the model
+    ],
+    "contact": [],
+}
 
 
 class FakeDynamics(BaseHTTPRequestHandler):
@@ -113,6 +126,17 @@ class FakeDynamics(BaseHTTPRequestHandler):
         parts = urlsplit(self.path)
         query = {k: v[0] for k, v in parse_qs(parts.query).items()}
         name = parts.path.removeprefix(dynamics.API + "/")
+        defined = re.fullmatch(r"EntityDefinitions\(LogicalName='(\w+)'\)/ManyToOneRelationships", unquote(name))
+        if defined:
+            return self.reply(
+                200,
+                {
+                    "value": [
+                        {"SchemaName": n, "ReferencingAttribute": a, "ReferencedEntity": t, "ReferencedAttribute": c}
+                        for n, a, t, c in LOOKUPS.get(defined.group(1), [])
+                    ]
+                },
+            )
         if name == "EntityDefinitions":
             return self.reply(200, {"value": ENTITIES})
         if name not in self.rows:
@@ -619,3 +643,95 @@ def test_labels_are_named_as_their_columns():
     assert dynamics.with_labels({"headers": {"prefer": "odata.maxpagesize=10"}})["headers"]["prefer"] == (
         "odata.maxpagesize=10," + dynamics.LABELS
     )
+
+
+def test_relationships_are_suggested_from_dynamics_and_checked_on_the_data(fake, project, clean_env):
+    """Dynamics says where each lookup points; the loaded data says whether it holds. Only what
+    both agree on is confirmed, and adding them is one change."""
+    from fastapi.testclient import TestClient
+
+    from murakumo import stack
+    from murakumo.server import create_app
+
+    clean_env.setenv("CRM_CLIENT_ID", "app-id")
+    clean_env.setenv("CRM_CLIENT_SECRET", "s3cr$t!")
+    clean_env.setattr(FakeDynamics, "page", 5000)
+    stack.set_connection(load_project(project).project, "crm", dynamics.connection("crm", fake, "t1"))
+    client = TestClient(create_app(project), base_url="http://localhost")
+    for table, logical, columns in [
+        ("contacts", "contact", ["fullname"]),
+        ("vrp_mortgageloans", "vrp_mortgageloan", ["vrp_name", "_vrp_contactid_value", "_vrp_brokerid_value"]),
+    ]:
+        added = client.post(
+            "/api/sources/crm/tables/add",
+            json={"table": table, "entity_set": table, "logical_name": logical, "columns": columns},
+        )
+        assert added.status_code == 200, added.text
+
+    # Before anything is loaded: suggested, not checked.
+    before = client.get("/api/relationships/suggested").json()
+    from_dynamics = [s for s in before["suggestions"] if s["source"] == "dynamics"]
+    assert {s["key"] for s in from_dynamics} == {
+        "vrp_mortgageloans.vrp_contactid_value>contacts.contactid",
+        "vrp_mortgageloans.vrp_brokerid_value>contacts.contactid",
+    }  # owninguser points at a table not in the model
+    assert all(s["status"] == "unchecked" for s in from_dynamics) and before["confirmed"] == 0
+
+    loaded = CliRunner().invoke(app, ["ingest", "--source", "crm", "--load", "-p", str(project)])
+    assert loaded.exit_code == 0, loaded.output
+    found = {s["from_column"]: s for s in client.get("/api/relationships/suggested").json()["suggestions"]}
+    contact, broker = found["vrp_contactid_value"], found["vrp_brokerid_value"]
+    assert contact["status"] == "confirmed" and contact["found"] == 1.0 and contact["unique"]
+    assert contact["source"] == "dynamics" and "vrp_mortgageloan_contact" in contact["why"]
+    assert broker["status"] == "unconfirmed" and broker["found"] == 0.0 and "Only 0%" in broker["reason"]
+
+    # Dismissed: not suggested again. Added: one change, then not suggested either.
+    dismissed = client.put("/api/canvas", json={"dismissed": [broker["key"]], "label": "dismiss"})
+    assert dismissed.status_code == 200
+    keep = {k: contact[k] for k in ("from_entity", "from_column", "to_entity", "to_column", "cardinality")}
+    made = client.post("/api/relationships/suggested", json={"relationships": [keep]})
+    assert made.status_code == 200, made.text
+    relationships = load_project(project).project.model.relationships
+    ours = [
+        (r.from_, r.keys[0].from_, r.to, r.keys[0].to, r.cardinality.value) for r in relationships if r.to == "contacts"
+    ]
+    assert ours == [("vrp_mortgageloans", "vrp_contactid_value", "contacts", "contactid", "many_to_one")]
+    after = client.get("/api/relationships/suggested", params={"entity": "vrp_mortgageloans"}).json()
+    assert after["suggestions"] == [] and after["dismissed"] == 1
+
+
+def test_adding_columns_later_keeps_the_others_and_loads(fake, project, clean_env):
+    """Columns added to a table already on the canvas join the ones it has, and the next load
+    fills them: the warehouse's raw table gains them too."""
+    from fastapi.testclient import TestClient
+
+    from murakumo import stack
+    from murakumo.server import create_app
+
+    clean_env.setenv("CRM_CLIENT_ID", "app-id")
+    clean_env.setenv("CRM_CLIENT_SECRET", "s3cr$t!")
+    clean_env.setattr(FakeDynamics, "page", 5000)
+    stack.set_connection(load_project(project).project, "crm", dynamics.connection("crm", fake, "t1"))
+    client = TestClient(create_app(project), base_url="http://localhost")
+
+    def add(columns):
+        body = {"table": "contacts", "entity_set": "contacts", "logical_name": "contact", "columns": columns}
+        response = client.post("/api/sources/crm/tables/add", json=body)
+        assert response.status_code == 200, response.text
+
+    add(["fullname"])
+    first = CliRunner().invoke(app, ["ingest", "--source", "crm", "--load", "-p", str(project)])
+    assert first.exit_code == 0, first.output
+    add(["emailaddress1"])
+    contacts = load_project(project).project.model.entity("contacts")
+    assert [a.name for a in contacts.attributes] == ["contactid", "modifiedon", "fullname", "emailaddress1"]
+    endpoint = load_project(project).project.manifest.sources[-1].connection.endpoints[0]
+    assert endpoint.params["$select"] == "contactid,emailaddress1,fullname,modifiedon"
+
+    clean_env.setattr(  # a contact changes, so the next fetch brings a row with the new column
+        FakeDynamics, "rows", {**FakeDynamics.rows, "contacts": [{**CONTACTS[3], "modifiedon": "2026-11-29T00:00:00Z"}]}
+    )
+    again = CliRunner().invoke(app, ["ingest", "--source", "crm", "--load", "-p", str(project)])
+    assert again.exit_code == 0, again.output
+    values = client.get("/api/explore/values", params={"entity": "contacts", "column": "emailaddress1"}).json()
+    assert [v["value"] for v in values["common"]] == ["p3@example.com"]

@@ -220,6 +220,29 @@ class DuckDBBackend:
     def rows_in(self, schema: str, entity: Entity) -> int:
         return self.connection.execute(f"select count(*) from {self.table(schema, entity)}").fetchone()[0]
 
+    def add_missing_columns(self, schema: str, entity: Entity, text: bool = False) -> list[str]:
+        """Columns added to a raw table in the model after it was made: added to it here too, empty
+        for the rows it has, so its next load can fill them. A raw table only gains columns this
+        way; one removed from the model stays, unread."""
+        have = {
+            row[0].lower()
+            for row in self.connection.execute(
+                "select column_name from information_schema.columns where table_schema = ? and table_name = ?",
+                [schema, entity.name],
+            ).fetchall()
+        }
+        if not have:
+            return []
+        duck = target_for(Warehouse.DUCKDB)
+        added = []
+        for attribute in entity.attributes:
+            if attribute.name.lower() not in have:
+                kind = "VARCHAR" if text else duck.physical(attribute.logical_type)
+                column = quote_identifier(attribute.name, "duckdb")
+                self.connection.execute(f"alter table {self.table(schema, entity)} add column {column} {kind}")
+                added.append(attribute.name)
+        return added
+
     def record_load(self, audit: str, source: str, entity: Entity, counts: tuple[int, int, str | None]) -> None:
         self.run_ddl(record_load_sql("duckdb", audit, self.batch, source, entity.name, counts))
 
@@ -859,8 +882,11 @@ def build(
                 synthetic = sample_rows(project.model, raw, rows=sample) if sample else {}
                 planned = {t.entity.name: g.schema for g in output.plan.sources for t in g.tables}
                 audit = placement.schema("audit")
+                text = project.manifest.modelling.raw_columns == "text"
                 for entity in raw:
                     schema = placement.schema(planned[entity.name])
+                    if hasattr(backend, "add_missing_columns"):
+                        backend.add_missing_columns(schema, entity, text)
                     key = entity.name.lower()
                     location = data.get(key) or data.get(f"{(entity.source or '').lower()}.{key}")
                     before = backend.rows_in(schema, entity)

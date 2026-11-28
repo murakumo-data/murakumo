@@ -107,6 +107,18 @@ class NewRelationship(BaseModel):
     role: str | None = None
 
 
+class SuggestedRelationship(BaseModel):
+    from_entity: str
+    from_column: str
+    to_entity: str
+    to_column: str
+    cardinality: Cardinality = Cardinality.MANY_TO_ONE
+
+
+class AddSuggested(BaseModel):
+    relationships: list[SuggestedRelationship] = Field(min_length=1)
+
+
 class Layout(BaseModel):
     positions: dict[UUID, Position]
 
@@ -282,6 +294,7 @@ class CanvasSettings(BaseModel):
     colours: dict[str, str] | None = None
     notes: list[Note] | None = None
     diagrams: list[Diagram] | None = None
+    dismissed: list[str] | None = None  # relationship suggestions set aside: "from.column>to.column"
 
 
 class MappingBody(BaseModel):
@@ -939,6 +952,22 @@ def create_app(root: Path, static: Path | None = None) -> FastAPI:
             )
 
         return change(action, rev)
+
+    @app.get("/api/relationships/suggested")
+    def get_suggested_relationships(entity: str | None = None, environment: str | None = None) -> dict[str, Any]:
+        """Relationships the model does not have yet, from the source's own definitions (Dynamics)
+        and from names, each checked on the loaded data."""
+        from murakumo import suggest_relationships
+
+        return suggest_relationships.suggest(loaded(), environment, entity)
+
+    @app.post("/api/relationships/suggested")
+    def add_suggested_relationships(body: AddSuggested, rev: Revision = None) -> dict[str, Any]:
+        """Add the chosen suggestions, all as one change (one undo takes them back)."""
+        from murakumo import suggest_relationships
+
+        chosen = [r.model_dump(mode="json") for r in body.relationships]
+        return change(lambda project: suggest_relationships.add(project, chosen), rev)
 
     @app.patch("/api/relationships/{relationship_id}")
     def update_relationship(relationship_id: UUID, body: Changes, rev: Revision = None) -> dict[str, Any]:

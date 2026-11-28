@@ -2,7 +2,22 @@
 
 ## Unreleased
 
+**Added**
+
+- **Suggested relationships**, with the proof for each. The light bulb on the rail, or
+  **Suggestions** on a table, lists the relationships the model is missing: for Dynamics, each
+  lookup as Dynamics defines it (read from its metadata); for other sources, columns whose names
+  mean another table's key. Each is checked on the loaded data, and only those where at least
+  90% of sampled values are found in a unique column are **confirmed**. Confirmed ones can be
+  added all at once, as one change; the rest say what fell short, and any can be set aside.
+
 **Fixed**
+
+- **Adding columns to a table already on the canvas removed its other columns.** Choosing more
+  columns of a source's table now adds them beside the ones it has.
+- **Loading after adding columns failed** with *does not have a column*: the warehouse's raw
+  table was made before them. Loading now adds the model's new columns to an existing raw table
+  first (DuckDB), empty for the rows it has.
 
 - **Keys only showed nothing for wide tables.** A table with more columns than the project's
   collapse limit is collapsed, and a collapsed table showed no columns in any view, so on a

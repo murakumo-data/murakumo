@@ -402,7 +402,7 @@ def save_layout(project: Project, positions: dict[UUID, Position], canvas: dict[
         path.unlink()
 
 
-CANVAS_KEYS = ("collapse_over", "collapsed", "labels", "colours", "notes", "diagrams")
+CANVAS_KEYS = ("collapse_over", "collapsed", "labels", "colours", "notes", "diagrams", "dismissed")
 
 
 def _prune_canvas(canvas: dict[str, Any], project: Project) -> dict[str, Any]:

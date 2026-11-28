@@ -43,6 +43,7 @@ import {
   Settings2,
   SlidersHorizontal,
   Spline,
+  Lightbulb,
   SquarePlus,
   StickyNote,
   Sun,
@@ -96,6 +97,7 @@ import {
 } from './layout'
 import { LineageBar, LineageEdge, type LineageEdgeType } from './Lineage'
 import { NewRelationship } from './NewRelationship'
+import { SuggestedRelationships } from './SuggestedRelationships'
 import { NoteNode, type NoteNodeType } from './Notes'
 import { SchedulesPanel } from './Schedules'
 import { GuidePanel } from './Guide'
@@ -225,6 +227,7 @@ function Canvas() {
   const [side, setSide] = useState<Side | null>(savedSide)
   const [searching, setSearching] = useState(false)
   const [relating, setRelating] = useState(false)
+  const [suggesting, setSuggesting] = useState(false)
   const [theme, setTheme] = useState<Theme>(savedTheme)
   const [view, setView] = useState<ViewMode>(savedView)
   const [displayOpen, setDisplayOpen] = useState(false)
@@ -1286,6 +1289,9 @@ function Canvas() {
             <RailButton label="Add relationship (R)" disabled={!state.editable || entities.length < 2} onClick={() => setRelating(true)}>
               <Spline size={18} />
             </RailButton>
+            <RailButton label="Suggested relationships" disabled={entities.length < 2} onClick={() => setSuggesting(true)}>
+              <Lightbulb size={18} />
+            </RailButton>
             <RailButton label="Add note (N)" disabled={!state.editable} onClick={addNote}>
               <StickyNote size={18} />
             </RailButton>
@@ -1818,6 +1824,9 @@ function Canvas() {
             setTouring(false)
           }}
         />
+      )}
+      {suggesting && (
+        <SuggestedRelationships state={state} entity={selectedEntity?.name} run={run} onClose={() => setSuggesting(false)} />
       )}
       {relating && (
         <NewRelationship state={state} from={selectedEntity} run={run} onClose={() => setRelating(false)} />
