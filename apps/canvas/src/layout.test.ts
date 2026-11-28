@@ -19,6 +19,11 @@ describe('visibleColumns', () => {
     expect(visibleColumns(orders, 'descriptions', false, foreign)).toEqual([])
   })
 
+  it('shows a collapsed table its keys in keys only', () => {
+    expect(visibleColumns(orders, 'keys', true, foreign).map((a) => a.name)).toEqual(['id', 'customer_id'])
+    expect(visibleColumns(orders, 'all', true, foreign)).toEqual([])
+  })
+
   it('keeps a pointed-out column on a collapsed table', () => {
     expect(visibleColumns(orders, 'all', true, foreign)).toEqual([])
     expect(visibleColumns(orders, 'all', true, foreign, 'total-id').map((a) => a.name)).toEqual(['total'])

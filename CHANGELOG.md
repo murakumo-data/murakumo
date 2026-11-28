@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+**Fixed**
+
+- **Keys only showed nothing for wide tables.** A table with more columns than the project's
+  collapse limit is collapsed, and a collapsed table showed no columns in any view, so on a
+  canvas of wide tables (Dynamics) Keys only looked the same as before. It now shows every
+  table's key and the columns its relationships use, collapsed or not, with the lines joined
+  to them.
+
 ## 1.3.5 (2026-11-28)
 
 **Added**

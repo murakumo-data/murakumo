@@ -90,6 +90,8 @@ wrong (problems always show), and every setting is a click away.
   **Put them back**.
 - **Show tables your way.** All columns, keys only, names only, or each table's description (⌘1
   to ⌘4). Each table's ▾ collapses it to its name and "+12 columns"; lines then meet its header.
+  Keys only shows every table's key and the columns its relationships use, collapsed or not, so
+  it is the way to see how wide tables join.
   The slider button beside the view modes collapses every table with more than a number of
   columns, or all of them. Collapsed tables are saved in `model/layout.yaml`, so the team sees
   the same.
