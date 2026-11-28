@@ -159,7 +159,7 @@ class DuckDBBackend:
         """Load a file: its rows added (append), or merged by key, the latest of each kept (incremental)."""
         if location.startswith("snowflake:"):
             raise LoadError(f"{entity.name}: Snowflake tables can only be loaded with --warehouse snowflake")
-        check_columns(entity, location)
+        location = check_columns(entity, location)
         fmt = file_format(location)
         reader = READERS[fmt]
         columns = ", ".join(quote_identifier(a.name, "duckdb") for a in entity.attributes)
@@ -405,8 +405,8 @@ class SnowflakeBackend:
             downloaded = self.folder / Path(location.split("?", 1)[0]).name
             urllib.request.urlretrieve(location, downloaded)  # noqa: S310 - the user named this URL
             location = str(downloaded)
-        path = Path(location).resolve()
-        check_columns(entity, str(path))
+        path = Path(check_columns(entity, str(Path(location).resolve())))
+        fmt = file_format(str(path))
         if limit:
             path = self._cut(path, fmt, limit)
             fmt = "parquet"
@@ -482,8 +482,13 @@ def record_load_sql(dialect: str, audit: str, batch: str, source: str, table: st
     )
 
 
-def check_columns(entity: Entity, location: str) -> None:
-    """Fail clearly when a data file lacks a column the model expects, before loading anything."""
+def check_columns(entity: Entity, location: str) -> str:
+    """Fail clearly when a data file lacks a column the model expects, before loading anything.
+    Returns the file to load: this one, or a copy with the labels it may leave out, empty.
+
+    A label (<column>_label: Dynamics' name for a value, Approved for 100006) is only sent when
+    its column has a value, so a fetch of rows where it is empty has no label at all. That is not
+    a missing column: the label is empty, as its column is."""
     import duckdb
 
     reader = READERS[file_format(location)]
@@ -494,13 +499,38 @@ def check_columns(entity: Entity, location: str) -> None:
     except duckdb.Error as exc:
         raise LoadError(f"{entity.name}: cannot read {location}: {str(exc).splitlines()[0]}") from None
     present = {name.lower() for name in found}
-    missing = [a.name for a in entity.attributes if a.name.lower() not in present]
+    absent = [a.name for a in entity.attributes if a.name.lower() not in present]
+    empty = [n for n in absent if n.lower().endswith("_label") and n.lower()[: -len("_label")] in present]
+    missing = [n for n in absent if n not in empty]
     if missing:
         raise LoadError(
             f"{entity.name}: {Path(location).name} has no column {', '.join(missing)}, which the model expects. "
             f"The file has: {', '.join(found)}. Raw columns must match the source: rename them in the model "
             "to match (`murakumo rename column`), or load a file that has them."
         )
+    return _with_empty(location, reader, empty) if empty else location
+
+
+def _with_empty(location: str, reader: str, columns: list[str]) -> str:
+    """A copy of a file with these columns added, empty (as Parquet, beside the other copies Murakumo
+    makes while loading). The same file gives the same copy."""
+    import hashlib
+    import tempfile
+
+    import duckdb
+
+    folder = Path(tempfile.gettempdir()) / "murakumo-load"
+    folder.mkdir(exist_ok=True)
+    stamp = hashlib.sha256(f"{Path(location).resolve()}|{','.join(columns)}".encode()).hexdigest()[:16]
+    target = folder / f"{Path(location).stem}.{stamp}.parquet"
+    added = ", ".join(f"cast(null as varchar) as {quote_identifier(c, 'duckdb')}" for c in columns)
+    quoted = str(target).replace("'", "''")
+    connection = duckdb.connect()
+    try:
+        connection.execute(f"copy (select *, {added} from {reader}(?)) to '{quoted}' (format parquet)", [location])
+    finally:
+        connection.close()
+    return str(target)
 
 
 def _csv_value(value: Any) -> str:

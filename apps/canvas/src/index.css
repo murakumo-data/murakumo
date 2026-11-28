@@ -5471,3 +5471,13 @@ button.mapping__sources code {
 .inspector__staging p:last-child {
   margin-bottom: 0;
 }
+
+.column-search {
+  display: block;
+  min-width: 0;
+}
+
+.column-search__hint {
+  display: block;
+  margin-top: 2px;
+}

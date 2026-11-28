@@ -1,6 +1,8 @@
 import { useState } from 'react'
 
 import { api, type Entity, type State } from './api'
+import { primaryKey } from './column-rank'
+import { ColumnSearch } from './ColumnSearch'
 
 type Run = (action: () => Promise<State>) => Promise<boolean>
 
@@ -36,18 +38,6 @@ export function NewRelationship(props: { state: State; from?: Entity; run: Run; 
         ))}
     </select>
   )
-  const columns = (entity: Entity | undefined, value: string, onChange: (name: string) => void) => (
-    <select className="input" value={value} disabled={!entity} onChange={(e) => onChange(e.target.value)}>
-      <option value="">—</option>
-      {entity?.attributes.map((a) => (
-        <option key={a.id} value={a.name}>
-          {a.name}
-          {a.key === 'primary' ? ' (PK)' : ''}
-        </option>
-      ))}
-    </select>
-  )
-
   return (
     <div className="dialog-backdrop" onClick={onClose}>
       <form
@@ -65,17 +55,33 @@ export function NewRelationship(props: { state: State; from?: Entity; run: Run; 
           {table(draft.from, (name) => setDraft({ ...draft, from: name, column: '' }))}
         </label>
         <label className="row">
-          <span className="row__label">Its column</span>
-          {columns(from, draft.column, (name) => setDraft({ ...draft, column: name }))}
-        </label>
-        <label className="row">
           <span className="row__label">Points to</span>
-          {table(draft.to, (name) => setDraft({ ...draft, to: name, toColumn: '' }), draft.from)}
+          {table(
+            draft.to,
+            (name) => setDraft({ ...draft, to: name, toColumn: primaryKey(entities.find((e) => e.name === name)) }),
+            draft.from,
+          )}
         </label>
-        <label className="row">
+        <div className="row">
           <span className="row__label">Its column</span>
-          {columns(to, draft.toColumn, (name) => setDraft({ ...draft, toColumn: name }))}
-        </label>
+          <ColumnSearch
+            label="The column that points"
+            entity={from}
+            value={draft.column}
+            near={draft.to}
+            onChange={(name) => setDraft({ ...draft, column: name })}
+          />
+        </div>
+        <div className="row">
+          <span className="row__label">Points at</span>
+          <ColumnSearch
+            label="The column it points at"
+            entity={to}
+            value={draft.toColumn}
+            near={draft.column}
+            onChange={(name) => setDraft({ ...draft, toColumn: name })}
+          />
+        </div>
         <label className="row">
           <span className="row__label">Cardinality</span>
           <select className="input" value={draft.cardinality} onChange={(e) => setDraft({ ...draft, cardinality: e.target.value })}>

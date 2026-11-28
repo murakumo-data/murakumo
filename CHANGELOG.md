@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+**Added**
+
+- **Find a relationship's columns by typing.** In **+ Relationship** and the New relationship
+  dialog (R), each column is a box: type any part of a name and the matching columns show, the
+  likeliest first (the key, then those naming the other table, then other ids). Choosing the
+  table it points to fills in that table's key. A Dynamics table's 200 columns no longer mean
+  scrolling a long list.
+
+**Fixed**
+
+- **Fetching a Dynamics table again could stop the load** with *has no column …_label, which
+  the model expects*. Dynamics sends a value's label only when the value is set, so a fetch of
+  rows whose choices are empty has no labels at all. A missing label column now loads as empty
+  when the column it names is in the file; any other missing column still stops the load.
+- **After an upgrade, the browser could keep showing the old canvas** until it was reloaded
+  without its cache. The page is now checked for a newer one each time it opens.
+
 ## 1.3.4 (2026-11-28)
 
 **Changed**
