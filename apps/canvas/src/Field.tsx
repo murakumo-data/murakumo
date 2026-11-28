@@ -88,6 +88,7 @@ type ComboProps = {
   placeholder?: string
   disabled?: boolean
   className?: string
+  autoFocus?: boolean
   'aria-label'?: string
 }
 
@@ -121,6 +122,7 @@ export function ComboInput(props: ComboProps) {
         placeholder={placeholder}
         disabled={disabled}
         aria-label={props['aria-label']}
+        autoFocus={props.autoFocus}
         role="combobox"
         aria-expanded={open}
         aria-controls={id}

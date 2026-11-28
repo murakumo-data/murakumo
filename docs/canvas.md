@@ -134,7 +134,11 @@ wrong (problems always show), and every setting is a click away.
   panel says so, and nothing needs a migration.
 - **Add a relationship.** Press R (or the line icon on the rail) and pick both tables and
   columns; or, in the inspector's **Relationships** section, click **+ Relationship** and pick the
-  column, the table it points to, its column and the cardinality. Or hover over an
+  table it points to, the column and the cardinality. Choosing the table fills in its key as the
+  column pointed at. Columns are found by typing any part of their name, so a table with
+  hundreds of columns needs no scrolling. The list shows the likeliest first: the key, then
+  columns that name the other table (typing `contact` finds `_vrp_contactid_value`), then other
+  ids. Arrows and Enter pick one. Or hover over an
   entity to show the handles beside each column, then drag from the foreign key column to the
   column it points at, on another entity. A dragged relationship is many-to-one; click the line to change the cardinality, make it optional, or
   give it a role (needed when two relationships join the same tables, like pickup and drop-off

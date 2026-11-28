@@ -167,7 +167,7 @@ class SqlBackend:
 
         if location.startswith("snowflake:"):
             raise LoadError(f"{entity.name}: Snowflake tables can only be loaded with --warehouse snowflake")
-        check_columns(entity, location)
+        location = check_columns(entity, location)
         columns = ", ".join(quote_identifier(a.name, "duckdb") for a in entity.attributes)
         keys = loading.keys(entity)
         latest = ""

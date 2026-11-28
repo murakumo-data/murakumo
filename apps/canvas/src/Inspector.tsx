@@ -7,6 +7,8 @@ import { ExpressionEditor } from './ExpressionEditor'
 import { ComboInput, Row, SelectField, TextField } from './Field'
 import { DiagramChips } from './Diagrams'
 import { ColumnValues, DataTab, RelatedColumns } from './Explore'
+import { primaryKey } from './column-rank'
+import { ColumnSearch } from './ColumnSearch'
 import { KIND_WORDS, LAYER_WORDS, useMode } from './mode'
 import { LabelSelect } from './Labels'
 import { QualitySection } from './Rules'
@@ -1430,42 +1432,38 @@ function Relationships({ state, entity, run }: { state: State; entity: Entity; r
             add()
           }}
         >
-          <Row label="This column">
+          <Row label="Points to table">
             <select
               className="input"
               autoFocus
-              value={draft.column}
-              onChange={(e) => setDraft({ ...draft, column: e.target.value })}
+              value={draft.to}
+              onChange={(e) =>
+                setDraft({ ...draft, to: e.target.value, toColumn: primaryKey(others.find((o) => o.name === e.target.value)) })
+              }
             >
-              <option value="">—</option>
-              {entity.attributes.map((a) => (
-                <option key={a.id}>{a.name}</option>
-              ))}
-            </select>
-          </Row>
-          <Row label="Points to table">
-            <select className="input" value={draft.to} onChange={(e) => setDraft({ ...draft, to: e.target.value, toColumn: '' })}>
               <option value="">—</option>
               {others.map((e) => (
                 <option key={e.id}>{e.name}</option>
               ))}
             </select>
           </Row>
-          <Row label="Its column">
-            <select
-              className="input"
+          <Row label="This column">
+            <ColumnSearch
+              label="This table's column that points"
+              entity={entity}
+              value={draft.column}
+              near={draft.to}
+              onChange={(name) => setDraft({ ...draft, column: name })}
+            />
+          </Row>
+          <Row label="Points at">
+            <ColumnSearch
+              label="The column it points at"
+              entity={target}
               value={draft.toColumn}
-              disabled={!target}
-              onChange={(e) => setDraft({ ...draft, toColumn: e.target.value })}
-            >
-              <option value="">—</option>
-              {target?.attributes.map((a) => (
-                <option key={a.id} value={a.name}>
-                  {a.name}
-                  {a.key === 'primary' ? ' (PK)' : ''}
-                </option>
-              ))}
-            </select>
+              near={draft.column}
+              onChange={(name) => setDraft({ ...draft, toColumn: name })}
+            />
           </Row>
           <Row label="Cardinality">
             <select

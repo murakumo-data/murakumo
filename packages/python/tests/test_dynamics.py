@@ -125,7 +125,11 @@ class FakeDynamics(BaseHTTPRequestHandler):
             rows = rows[: int(query["$top"])]
         start = int(query.get("$skiptoken", 0))
         if "OData.Community.Display.V1.FormattedValue" in self.headers.get("Prefer", ""):
-            rows = [{**r, **{f"{k}{extract.LABEL}": LABELS[k](v) for k, v in r.items() if k in LABELS}} for r in rows]
+            # As Dynamics: an empty value has no label at all.
+            rows = [
+                {**r, **{f"{k}{extract.LABEL}": LABELS[k](v) for k, v in r.items() if k in LABELS and v is not None}}
+                for r in rows
+            ]
         body: dict = {"@odata.context": "$metadata#" + name, "value": rows[start : start + self.page]}
         if start + self.page < len(rows):
             rest = {k: v for k, v in query.items() if k != "$skiptoken"}
@@ -589,6 +593,14 @@ def test_choices_come_with_their_labels(fake, project, clean_env):
     assert loaded.exit_code == 0, loaded.output
     values = client.get("/api/explore/values", params={"entity": "vrp_mortgageloans", "column": "vrp_status_label"})
     assert {v["value"] for v in values.json()["common"]} == {"New", "Approved"}
+
+    # A row changes and its choice is emptied: Dynamics sends no label for it, and it still loads.
+    changed = {**LOANS[1], "vrp_status": None, "modifiedon": "2026-11-20T00:00:00Z"}
+    clean_env.setattr(FakeDynamics, "rows", {**FakeDynamics.rows, "vrp_mortgageloans": [changed]})
+    again = CliRunner().invoke(app, ["ingest", "--source", "crm", "--load", "-p", str(project)])
+    assert again.exit_code == 0, again.output
+    values = client.get("/api/explore/values", params={"entity": "vrp_mortgageloans", "column": "vrp_status_label"})
+    assert values.json()["filled"] == 1  # New is kept; the emptied one has no label
 
     # The label's column stays fetched while the label is kept, even when nothing else uses it.
     name = next(a for a in loans.attributes if a.name == "vrp_name")

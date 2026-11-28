@@ -607,6 +607,20 @@ def canvas_files() -> Path | None:
     return None
 
 
+class _CanvasFiles(StaticFiles):
+    """The built canvas. The page is checked for a newer one each time it opens, so an upgraded
+    Murakumo shows its new canvas at once; the files it loads have their content in their names
+    (index-<hash>.js), so they are kept."""
+
+    def file_response(self, full_path, stat_result, scope, status_code=200):  # type: ignore[override]
+        response = super().file_response(full_path, stat_result, scope, status_code)
+        if str(full_path).endswith(".html"):
+            response.headers["Cache-Control"] = "no-cache"
+        elif "/assets/" in str(full_path).replace("\\", "/"):
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        return response
+
+
 def create_app(root: Path, static: Path | None = None) -> FastAPI:
     root = root.resolve()
     lock = threading.Lock()  # one change at a time: load, edit, save
@@ -2279,5 +2293,5 @@ def create_app(root: Path, static: Path | None = None) -> FastAPI:
             return {"revision": revision(root)}
 
     if static is not None:
-        app.mount("/", StaticFiles(directory=static, html=True), name="canvas")
+        app.mount("/", _CanvasFiles(directory=static, html=True), name="canvas")
     return app

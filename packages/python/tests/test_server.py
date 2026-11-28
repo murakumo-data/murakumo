@@ -541,3 +541,22 @@ def test_quality_settings(client, project):
     assert manifest.quality.framework == ["dbt_tests", "soda"] and manifest.quality.reconciliation
     assert manifest.quality.write_audit_publish and manifest.contracts.enforce_on == ["sources"]
     assert client.put("/api/settings", json={"quality_tools": ["pandera"]}).status_code == 422
+
+
+def test_the_canvas_page_is_never_kept_stale(tmp_path):
+    """After an upgrade the browser asks for the page again, so it shows the new canvas; the files
+    the page loads carry their content in their names, so those are kept."""
+    import pathlib
+
+    from fastapi.testclient import TestClient
+
+    from murakumo.server import create_app
+
+    web = tmp_path / "web"
+    (web / "assets").mkdir(parents=True)
+    (web / "index.html").write_text('<script src="/assets/index-abc.js"></script>')
+    (web / "assets" / "index-abc.js").write_text("console.log(1)")
+    project = pathlib.Path(__file__).resolve().parents[3] / "examples" / "commerce"
+    client = TestClient(create_app(project, web), base_url="http://localhost")
+    assert client.get("/").headers["cache-control"] == "no-cache"
+    assert "immutable" in client.get("/assets/index-abc.js").headers["cache-control"]
