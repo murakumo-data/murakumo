@@ -81,7 +81,7 @@ import { EntityPanel, RelationshipPanel } from './Inspector'
 import { QueryPanel } from './Query'
 import { recall, remember } from './storage'
 import { SourceTablePicker } from './SourceTables'
-import { ENGINEERING_PANELS, MODE_KEY, ModeContext, savedMode, type Mode } from './mode'
+import { ENGINEERING_PANELS, LAYER_OPTION, MODE_KEY, ModeContext, savedMode, type Mode } from './mode'
 import { rowsText } from './Explore'
 import {
   domainColour,
@@ -632,6 +632,7 @@ function Canvas() {
             collapsed: isCollapsed(entity, canvas),
             onToggleCollapsed: state.editable ? toggleCollapsed : undefined,
             labelName: canvas.colours?.[entity.id],
+            stagingName: state.staging?.[entity.name],
             labelColour: labels.get(canvas.colours?.[entity.id] ?? ''),
             domainColour: showDomains ? domainColour(domainNames, entity.domain) : undefined,
           },
@@ -1840,10 +1841,18 @@ function Canvas() {
                 onChange={(e) => setAdding({ ...adding, layer: e.target.value as Layer })}
               >
                 {state.choices.layers.map((l) => (
-                  <option key={l}>{l}</option>
+                  <option key={l} value={l}>
+                    {LAYER_OPTION[l] ?? l}
+                  </option>
                 ))}
               </select>
             </label>
+            {adding.layer === 'staging' && (
+              <p className="muted small">
+                Each raw table already has its staging view, made from it. Add a staging table only for what that does not do, such as
+                combining two raw tables; otherwise start at intermediate or marts.
+              </p>
+            )}
             {adding.layer === 'raw' && (
               <label className="row">
                 <span className="row__label">Source</span>

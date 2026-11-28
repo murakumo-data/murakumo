@@ -64,7 +64,16 @@ wrong (problems always show), and every setting is a click away.
 ## What you can do
 
 - **See the model.** Raw tables are grouped by source, then staging, intermediate, marts and
-  semantic, left to right. Inside a group, a table sits to the left of the tables it points at,
+  semantic, left to right.
+- **A raw box is raw and staging together**, marked *raw → staging*. Fetch and load fills the
+  raw table with what arrived, as it arrived. A build makes its staging view from it
+  (`stg_<source>__<table>`): the same rows, with the column names and types set in the box,
+  and its quarantine rules applied. The inspector names both, under **From the source** and
+  **In staging**. So the box is where you do staging's work: choose the columns, set names and
+  types, and draw relationships between raw boxes. Those relationships are checked on the
+  staging views, and every intermediate and marts table reads staging, never raw. Choose the
+  layer **staging** only for a table of your own that the generated views do not cover, such as
+  one combining two raw tables. Inside a group, a table sits to the left of the tables it points at,
   so `lineitem → orders → customer → nation → region` reads left to right. Each table's header is
   its layer's colour (or its colour label's), with key icons for primary and foreign keys and ƒ
   for calculated columns. Drag boxes to arrange them; positions are saved to `model/layout.yaml`,
@@ -244,7 +253,9 @@ wrong (problems always show), and every setting is a click away.
   and files anywhere (Parquet, CSV, JSON, Excel, Iceberg, Delta; local, S3, GCS, Azure). Click a
   table to preview it; Ctrl+Enter runs what you typed; results download as CSV. The inspector's
   **Query** button opens it on the selected table, and **Questions to ask** lists queries written
-  from the model for the table you are on. When a table is not loaded yet, **Load raw data…** opens
+  from the model for the table you are on. Tables a build makes (staging, intermediate, marts,
+  snapshots) are listed before they exist, marked *not built yet*: Fetch and load fills raw only,
+  and **Build** makes the rest. Querying one before then says so. When a table is not loaded yet, **Load raw data…** opens
   the Build dialog to load the raw tables only; before anything is built, **Query a file instead** reads your data files
   directly. See [operating.md](operating.md#the-query-console).
 - **Load the raw data first.** While no raw table holds data, a hint above the canvas offers to

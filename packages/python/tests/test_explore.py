@@ -153,3 +153,34 @@ def test_find_a_value(loaded):
     found = relations.find(loaded, str(key))
     assert {"entity": "orders", "column": "o_custkey"} in found["found"]
     assert relations.find(loaded, "no such value at all")["found"] == []
+
+
+def test_query_says_what_is_not_built_yet(loaded):
+    """Loading fills raw only: Query lists staging before a build has made it, marked as not built,
+    and querying it says why instead of only the warehouse's catalog error."""
+    from murakumo import query
+
+    targets = {t.label: t for t in query.targets(loaded)}
+    assert targets["orders (raw)"].built is True
+    assert targets["stg_tpch_erp__orders (staging)"].built is False
+    with pytest.raises(query.QueryError) as caught:
+        query.run(loaded, "select * from staging.stg_tpch_erp__orders", "warehouse")
+    assert str(caught.value).startswith("Not built yet: staging tables are made when the project is built")
+    assert "does not exist" in str(caught.value)  # the warehouse's own words follow
+
+
+def test_a_missing_table_elsewhere_is_not_called_unbuilt():
+    from murakumo.query import not_built
+
+    assert not_built('Table "raw_erp.orders" does not exist', "select * from raw_erp.orders") is None
+    assert not_built("Binder Error: column x", "select x from marts.dim_customer") is None
+    assert not_built('relation "dev_marts.dim_customer" does not exist', "select * from dev_marts.dim_customer")
+    assert not_built("Invalid object name 'staging.stg_a'", "select top 100 * from [staging].[stg_a]")
+
+
+def test_the_canvas_knows_each_raw_tables_staging_view():
+    from murakumo.server import state
+
+    names = state(COMMERCE)["staging"]
+    assert names["orders"] == "stg_tpch_erp__orders"
+    assert "dim_customer" not in names  # only raw tables have one

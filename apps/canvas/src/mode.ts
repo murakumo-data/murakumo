@@ -40,9 +40,15 @@ export const KIND_WORDS: Record<string, string> = {
 }
 
 /** What each layer is for, in plain words. */
+// How a layer is offered where one is chosen. A raw table comes with its staging view.
+export const LAYER_OPTION: Record<string, string> = {
+  raw: 'raw → staging',
+  staging: 'staging (your own)',
+}
+
 export const LAYER_WORDS: Record<string, string> = {
-  raw: 'The data as it arrives from its source',
-  staging: 'The raw data cleaned: names, types, duplicates',
+  raw: 'The data as it arrives from its source, and its staging view: the same rows with the names and types set here',
+  staging: 'A table of your own beside the staging views, for what they do not do, such as combining raw tables',
   intermediate: 'Steps between cleaning and the final tables',
   marts: 'The tables people report from',
   semantic: 'Metrics and their definitions',

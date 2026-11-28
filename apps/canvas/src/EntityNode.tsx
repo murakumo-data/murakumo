@@ -15,6 +15,7 @@ export type EntityData = {
   onToggleCollapsed?: (entity: Entity) => void // absent when the canvas is read-only
   labelColour?: string // the table's colour label, over its layer's colour
   labelName?: string
+  stagingName?: string // a raw table's staging view
   linked?: Set<string> // column ids joined by the selected or hovered relationship
   domainColour?: string // when the canvas shows domains
   lineage?: Map<string, 'focus' | 'up' | 'down'> // column ids in the lineage being shown
@@ -63,8 +64,11 @@ export function EntityNode({ data, selected }: NodeProps<EntityNodeType>) {
           {errors > 0 && <span className="badge badge--error">{errors}</span>}
           {errors === 0 && warnings > 0 && <span className="badge badge--warning">{warnings}</span>}
         </div>
-        <div className="entity__meta">
-          {entity.layer}
+        <div
+          className="entity__meta"
+          title={data.stagingName ? `Loaded as raw, read by everything after it as the staging view ${data.stagingName}` : undefined}
+        >
+          {entity.layer === 'raw' && data.stagingName ? 'raw → staging' : entity.layer}
           {entity.kind !== 'table' && ` · ${entity.kind}`}
           {entity.source && ` · ${entity.source}`}
           {entity.domain && ` · ${entity.domain}`}

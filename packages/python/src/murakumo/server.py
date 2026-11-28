@@ -473,6 +473,13 @@ def _column_of(d: Diagnostic, project: Project | None, entity_id: str | None) ->
 HISTORIES: dict[Path, history_module.History] = {}  # one undo history per project the server edits
 
 
+def _staging_names(project: Project) -> dict[str, str]:
+    """Each raw table's staging view: what it is read as by everything after it."""
+    from murakumo.generate.plan import staging_name
+
+    return {e.name: staging_name(project, e) for e in project.model.entities if e.layer is Layer.RAW}
+
+
 def state(root: Path) -> dict[str, Any]:
     """Everything the canvas draws: the model, positions, diagnostics and the choices for its forms."""
     result = load_project(root)
@@ -494,6 +501,7 @@ def state(root: Path) -> dict[str, Any]:
         "model": project.model.model_dump(mode="json", by_alias=True) if project else None,
         "layout": {str(k): {"x": x, "y": y} for k, (x, y) in layout.items()},
         "canvas": load_canvas(root) if project is not None else {},
+        "staging": _staging_names(project) if project else {},
         "sources": sources_module.list_sources(project) if project else [],
         "orchestration": schedules_module.summary(project) if project else None,
         "domains": [

@@ -92,9 +92,33 @@ class Target:
     sql: str
     entity: str | None = None
     note: str | None = None
+    built: bool | None = None  # whether it is in the warehouse yet; None when not checked
 
     def as_dict(self) -> dict:
         return self.__dict__
+
+
+# Made by a build, not by loading: what to say when one of them is not there yet.
+BUILT_SCHEMAS = ("staging", "intermediate", "marts", "semantic", "snapshots")
+_MISSING = re.compile(
+    r"does not exist|doesn't exist|not found|invalid object name|unknown (table|schema)|no such table", re.IGNORECASE
+)
+
+
+def not_built(message: str, sql: str) -> str | None:
+    """Why a query of a staging, intermediate or marts table failed, when it is because nothing has
+    built it yet: loading fills raw, and a build makes the rest."""
+    if not _MISSING.search(message):
+        return None
+    named = re.findall(r"([A-Za-z0-9_\"`\[\]]+)\s*\.\s*[A-Za-z0-9_\"`\[]", sql)
+    schemas = {n.strip('"`[]').lower() for n in named}
+    layer = next((s for s in BUILT_SCHEMAS if any(n == s or n.endswith("_" + s) for n in schemas)), None)
+    if layer is None:
+        return None
+    return (
+        f"Not built yet: {layer} tables are made when the project is built, not when data is loaded. "
+        "Fetch and load fills raw only. Click Build on the canvas (or run murakumo build), then query it again."
+    )
 
 
 # Read-only ---------------------------------------------------------------------------------------
@@ -205,7 +229,11 @@ def run(
     query = limited(tree, text, dialect, limit)
     started = time.monotonic()
     if engine == "warehouse":
-        columns, types, rows = _on_warehouse(project, query, environment, timeout)
+        try:
+            columns, types, rows = _on_warehouse(project, query, environment, timeout)
+        except QueryError as exc:
+            why = not_built(str(exc), text)
+            raise QueryError(f"{why}\n\n{exc}" if why else str(exc)) from None
     elif engine.startswith("source:"):
         columns, types, rows = _on_source(project, engine.split(":", 1)[1], query, timeout)
     elif engine in ("files", "lake"):
@@ -473,6 +501,30 @@ def _reader(location: str, fmt: str | None = None) -> str:
     }.get(fmt, f"read_csv('{escaped}')")
 
 
+def _existing(project: Project, environment: str | None) -> set[tuple[str, str]] | None:
+    """The (schema, table) pairs in a DuckDB warehouse, to say which tables are built yet. None for
+    other warehouses (asking would mean a round trip on every look), or when it cannot be read."""
+    from murakumo.environments import EnvError, connect, placement_for
+
+    warehouse = project.manifest.targets.warehouse.type
+    if warehouse is not Warehouse.DUCKDB:
+        return None
+    try:
+        placement = placement_for(project, environment, warehouse, None)
+        connection = connect(project, read_only=True, database=placement.database, environment=placement.environment)
+    except EnvError:
+        return set()  # no database file yet: nothing is built
+    except Exception:  # noqa: BLE001 - busy (a build is writing it): not known
+        return None
+    try:
+        rows = connection.raw.execute("select table_schema, table_name from information_schema.tables").fetchall()
+        return {(str(a).lower(), str(b).lower()) for a, b in rows}
+    except Exception:  # noqa: BLE001
+        return None
+    finally:
+        connection.close()
+
+
 def targets(project: Project, environment: str | None = None) -> list[Target]:
     """Every table there is to query, at every stage, each with a query that previews it."""
     from murakumo.environments import EnvError, placement_for
@@ -490,6 +542,14 @@ def targets(project: Project, environment: str | None = None) -> list[Target]:
     except EnvError:
         placement = None
 
+    existing = _existing(project, environment)
+
+    def built(schema: str, name: str) -> bool | None:
+        if existing is None:
+            return None
+        actual = placement.schema(schema) if placement else schema
+        return (actual.lower(), name.lower()) in existing
+
     def where(schema: str, name: str) -> str:
         actual = placement.schema(schema) if placement else schema
         qualified = f"{_quoted(actual, dialect)}.{_quoted(name, dialect)}"
@@ -506,13 +566,32 @@ def targets(project: Project, environment: str | None = None) -> list[Target]:
     for group in plan.sources:
         for table in group.tables:
             name = table.entity.name
-            found.append(Target(f"{name} (raw)", "warehouse", "raw", preview(where(group.schema, name)), name))
+            found.append(
+                Target(
+                    f"{name} (raw)",
+                    "warehouse",
+                    "raw",
+                    preview(where(group.schema, name)),
+                    name,
+                    built=built(group.schema, name),
+                )
+            )
     for model in plan.models:
         stage = "quarantine" if model.extra.get("side") == "quarantined" else model.layer
         schema = LAYER_SCHEMAS.get(model.layer, model.layer)
         label = model.name if model.name == model.entity.name else f"{model.name} ({stage})"
         note = "Rows set aside by a quarantine rule, with the rule each failed." if stage == "quarantine" else None
-        found.append(Target(label, "warehouse", stage, preview(where(schema, model.name)), model.entity.name, note))
+        found.append(
+            Target(
+                label,
+                "warehouse",
+                stage,
+                preview(where(schema, model.name)),
+                model.entity.name,
+                note,
+                built(schema, model.name),
+            )
+        )
     for snapshot in plan.snapshots:
         entity = snapshot.entity.name if snapshot.entity else None
         found.append(
@@ -522,6 +601,7 @@ def targets(project: Project, environment: str | None = None) -> list[Target]:
                 "snapshot",
                 preview(where(SNAPSHOT_SCHEMA, snapshot.name)),
                 entity,
+                built=built(SNAPSHOT_SCHEMA, snapshot.name),
             )
         )
     for audit in ("run_log", "row_counts", "dq_results"):

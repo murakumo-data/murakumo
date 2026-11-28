@@ -56,6 +56,13 @@ SCD4_HISTORY = "{name}_history"
 VERSIONED = (History.SCD2, History.SCD4, History.SCD6)
 
 
+def staging_name(project: Project, entity: Entity) -> str:
+    """The staging view made from a raw table: stg_<source>__<table>, or the project's own pattern."""
+    pattern = project.manifest.conventions.naming.get("staging", "stg_{source}__{entity}")
+    source, name = snake(entity.source or "raw"), snake(entity.name)
+    return pattern.format(source=source, entity=name, name=name).lower()
+
+
 def snake(name: str) -> str:
     """``PULocationID`` -> ``pu_location_id``; ``VendorID`` -> ``vendor_id``; snake stays snake."""
     text = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", name)
@@ -169,9 +176,7 @@ class Planner:
         return quote_identifier(name, self.target.dialect)
 
     def staging_name(self, entity: Entity) -> str:
-        pattern = self.conventions.naming.get("staging", "stg_{source}__{entity}")
-        source, name = snake(entity.source or "raw"), snake(entity.name)
-        return pattern.format(source=source, entity=name, name=name).lower()
+        return staging_name(self.project, entity)
 
     def raw_schema(self, source: str) -> str:
         return f"raw_{snake(source)}"

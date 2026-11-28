@@ -1913,7 +1913,13 @@ table has them) and loaded. Click it again: only the rows changed since then are
 column of `contacts` on the canvas, then **Show what it holds**. Choose **Contact** again: a choice
 column such as `statuscode` has `statuscode_label` under it, with values such as *Active*, not
 numbers. Tick it, add it, and Fetch and load again: **Show what it holds** on `statuscode_label`
-lists the labels. In the inspector, **Select
+lists the labels.
+
+Click the `contacts` box: its header says *raw → staging*, and the inspector names its raw table
+under **From the source** and its staging view, `stg_crm__contacts`, under **In staging**. Open
+**Query** before building: `stg_crm__contacts` is listed under STAGING as *not built yet*, and
+clicking it says *Not built yet: staging tables are made when the project is built*. Build, then
+click it again: it shows the rows, with clean column names. In the inspector, **Select
 columns…**, tick two, and **Delete 2 columns**; ⌘Z brings them back.
 
 A wrong secret says *Microsoft did not accept the client secret*; an app that is not an

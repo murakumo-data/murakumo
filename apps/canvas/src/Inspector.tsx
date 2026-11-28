@@ -362,6 +362,18 @@ function EntityForm({ state, entity, run, issues, lineageOf, onLineage, onJob }:
           <SelectField label="Layer" value={entity.layer} options={choices.layers} disabled={disabled} onSave={(layer) => save({ layer })} />
         </Row>
         {simple && LAYER_WORDS[entity.layer] && <p className="muted small inspector__hint">{LAYER_WORDS[entity.layer]}.</p>}
+        {entity.layer === 'raw' && state.staging?.[entity.name] && (
+          <div className="inspector__staging">
+            <p className="small">
+              <strong>From the source:</strong> loaded as it arrives, into <code>raw_{(entity.source ?? 'raw').toLowerCase()}.{entity.name}</code>.
+            </p>
+            <p className="small">
+              <strong>In staging:</strong> <code>{state.staging[entity.name]}</code>, made from it when you Build, with the column
+              names and types set here and its quarantine rules. Relationships drawn from this table are checked there, and every table
+              after it reads it.
+            </p>
+          </div>
+        )}
         <Row label={simple ? 'Holds' : 'Kind'}>
           <SelectField label="Kind" value={entity.kind} options={choices.kinds} disabled={disabled} onSave={(kind) => save({ kind })} />
         </Row>
@@ -1176,7 +1188,9 @@ function ColumnPicker({
   existing,
   showTicked = false,
   readOnly = false,
+  staging,
 }: {
+  staging?: Record<string, string> // raw tables' staging views, named beside them
   entities: Entity[]
   showTicked?: boolean // list what is ticked now first, in full
   readOnly?: boolean // show the list without changing it
@@ -1265,6 +1279,7 @@ function ColumnPicker({
                     onChange={(e) => toggle(open.map((c) => c.key), e.target.checked)}
                   />
                   <code>{group}</code>
+                  {staging?.[group] && <span className="muted small"> read as {staging[group]}</span>}
                 </label>
               </legend>
               {columns.map((c) => (
@@ -1339,8 +1354,10 @@ function CopyColumns({ state, entity, run, onDone }: { state: State; entity: Ent
       <p className="muted small">
         Tick the columns to bring into <code>{entity.name}</code>. They keep their names, types and descriptions
         {entity.layer !== 'raw' ? ', and are mapped to where they come from' : ''}. Untick what you do not need.
+        {entity.layer !== 'raw' && ' A raw table’s columns are read from its staging view, cleaned and typed.'}
       </p>
       <ColumnPicker
+        staging={entity.layer !== 'raw' ? state.staging : undefined}
         entities={[...suggested, ...rest]}
         suggested={suggested.length}
         existing={existing}
