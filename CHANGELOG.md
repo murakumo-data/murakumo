@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.1 (2026-11-29)
 
 - Repeated rows in the inspector: Keep all, Distinct (drop rows that repeat another in every column,
   `rows: {distinct: true}`), or One per key, with key columns picked from a list instead of a box per
