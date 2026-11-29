@@ -299,6 +299,27 @@ def set_parts(project: Project, values: dict[str, str], why: str | None = None) 
     return changed
 
 
+def merge_settings(old: Any, new: Any) -> Any:
+    """``new`` laid over ``old``: mappings key by key, lists item by item (endpoints.1.* adds or
+    changes the second endpoint), anything else replaced."""
+    if isinstance(old, dict) and isinstance(new, dict):
+        out = dict(old)
+        for key, value in new.items():
+            out[key] = merge_settings(old[key], value) if key in old else value
+        return out
+    if isinstance(old, list) and isinstance(new, list):
+        out = list(old)
+        for index, value in enumerate(new):
+            if value is None:
+                continue
+            if index < len(out):
+                out[index] = merge_settings(out[index], value)
+            else:
+                out.append(value)
+        return out
+    return new
+
+
 def set_connection(project: Project, source: str, connection: dict[str, Any] | None, why: str | None = None) -> str:
     """Give a source in murakumo.yaml a connection (or take it away, with None); adds the source if
     it is not listed yet. Returns what changed."""

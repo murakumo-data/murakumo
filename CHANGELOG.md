@@ -1,5 +1,64 @@
 # Changelog
 
+## Unreleased
+
+**Added**
+
+- **Which rows a table keeps.** A modelled table's **Rows**: conditions every row must meet
+  (`companies.company_status = 'active'`), and **one row per** key, the newest by a column you
+  choose or by when it was loaded. A lookup or dimension can now be made straight from a table
+  with a row per company, with no reference CSV.
+- **Tables written as SQL.** **Built from → A SQL query**: one SELECT over other tables by name,
+  written for each warehouse, cast to the table's columns (so tests and contracts hold), with
+  lineage traced through it. The canvas checks the query as you type and adds its columns.
+- **Surrogate keys are made for you**: an MD5 hash of what the key is mapped to, or of the natural
+  key. The canvas's column details have a **Key** choice: primary, natural or surrogate.
+
+- **REST sources, more of them**: basic sign-in with a key as the user name and no password
+  (Companies House); paging set per endpoint; an endpoint called once per value of another table's
+  column (`for_each`: `/company/{company_number}/officers`), only for values not fetched before;
+  `murakumo source connect` merges into the connection (add an endpoint with `endpoints.1.*`;
+  `--replace` starts over), and its `--help` has a worked example for each kind of paging and
+  sign-in.
+- **Types checked against everything landed**: `murakumo source check-types TABLE` reads every
+  landed row, not a sample, and says which columns do not fit (a date column with "Unknown" in it);
+  `--apply` widens them. It never narrows a type.
+- **YAML files as a source** (official code lists): rows at a path in the document, or a mapping of
+  code to label as two columns.
+- **Reference files load on build**: a source read from one file (`from: file:PATH`, as an
+  uploaded CSV is) is loaded by every build, each file once. `murakumo import file` declares it.
+- **`verify --landed`** verifies on what has been fetched instead of made-up rows, and
+  **`murakumo test`** is the same as `verify`.
+- **Tables named without their schema** in queries: `from companies` reads the raw table,
+  `from dim_company_type` the model, when the name is the model's.
+- **Murakumo's own columns**: shown under each table on the canvas, and the two every modelled
+  table gets can be named your way (`conventions.audit_names: {_loaded_at: LoadedAt}`).
+- **Keep your naming style**: when many names are not snake_case, Problems offers to keep them as
+  written (`conventions.case: preserve`) instead of a warning per column.
+- **Secrets**: `murakumo secret set` says how many characters it kept, stops on a value that looks
+  wrong (tabs, quotes, a command), takes `--from-clipboard`, and warns that `--value` stays in
+  shell history.
+
+**Fixed**
+
+- **Reverse it** in Problems, for a relationship drawn the wrong way round (MK333), is now on the
+  canvas, as 1.4.0 said.
+- `murakumo init NAME` in an empty folder of that name makes the project there, not in NAME/NAME;
+  `init --empty` no longer carries the taxi example's domain.
+- `murakumo source tables NAME TABLE` takes the table without `--table`; `murakumo import file`
+  finds a path given from the project's folder.
+- Shell examples in the docs have no `#` comments, which interactive zsh does not treat as comments.
+- Joining on a dimension's surrogate key no longer warns (MK302): any one of a table's keys will do.
+- The unknown member has `-1` in every key column, surrogate ones too ("Unknown" went in before).
+- Adding columns from a source table (or a Dynamics table again) keeps every column already there
+  exactly as you left it: its type, whether it may be empty, its key. Only new columns are added.
+  It is also refused when the model files changed on disk since the canvas read them.
+- A column whose type changed in the model now changes in its raw table on the next load, its rows
+  converted; when they cannot be, the error says which column and what to do.
+- A raw table created by a load that then failed is removed again, rather than left empty. A
+  failed load says that nothing fetched is lost, and that `murakumo load` loads it again without
+  fetching.
+
 ## 1.4.1 (2026-11-29)
 
 **Fixed**

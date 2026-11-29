@@ -246,6 +246,58 @@ class DuckDBBackend:
                 added.append(attribute.name)
         return added
 
+    def _canonical(self, kind: str) -> str:
+        """A type as DuckDB names it (DATE, VARCHAR, DECIMAL(18,2)...), to compare two spellings."""
+        try:
+            return str(self.connection.execute(f"describe select cast(null as {kind}) as x").fetchone()[1]).upper()
+        except Exception:  # noqa: BLE001 - an odd type: compare as written
+            return kind.upper()
+
+    def match_column_types(self, schema: str, entity: Entity, text: bool = False) -> list[str]:
+        """A column whose type changed in the model after its raw table was made: changed in the
+        table too, its rows converted. Says which column, and what to do, when rows cannot be."""
+        found = self.connection.execute(
+            "select column_name, data_type from information_schema.columns where table_schema = ? and table_name = ?",
+            [schema, entity.name],
+        ).fetchall()
+        have = {name.lower(): (name, str(kind).upper()) for name, kind in found}
+        if not have:
+            return []
+        duck = target_for(Warehouse.DUCKDB)
+        changed = []
+        for attribute in entity.stored_attributes:
+            current = have.get(attribute.name.lower())
+            wanted = "VARCHAR" if text else duck.physical(attribute.logical_type)
+            if current is None or self._canonical(wanted) == current[1]:
+                continue
+            column = quote_identifier(current[0], "duckdb")
+            try:
+                self.connection.execute(f"alter table {self.table(schema, entity)} alter {column} type {wanted}")
+            except Exception as exc:  # noqa: BLE001 - a value that does not convert
+                first = str(exc).strip().splitlines()[0][:200]
+                raise LoadError(
+                    f"{entity.name}.{attribute.name} is {current[1]} in the table but {attribute.type} in the model, "
+                    f"and its rows cannot all be converted ({first}). Change the type back, or to string, or "
+                    "empty the table to start again (murakumo migrate)"
+                ) from None
+            changed.append(attribute.name)
+        return changed
+
+    def drop_if_new(self, schema: str, entity: Entity, existed: set[tuple[str, str]]) -> None:
+        """A raw table this run made, whose load then failed: gone again, so nobody reads an empty
+        table as a loaded one."""
+        if (schema.lower(), entity.name.lower()) in existed:
+            return
+        try:
+            if self.rows_in(schema, entity) == 0:
+                self.connection.execute(f"drop table if exists {self.table(schema, entity)}")
+        except Exception:  # noqa: BLE001 - leave it be
+            pass
+
+    def raw_tables(self) -> set[tuple[str, str]]:
+        rows = self.connection.execute("select table_schema, table_name from information_schema.tables").fetchall()
+        return {(schema.lower(), name.lower()) for schema, name in rows}
+
     def record_load(self, audit: str, source: str, entity: Entity, counts: tuple[int, int, str | None]) -> None:
         self.run_ddl(record_load_sql("duckdb", audit, self.batch, source, entity.name, counts))
 
@@ -922,6 +974,8 @@ def build(
             project, warehouse, folder, placement.prefix, placement.database, placement.environment
         )
         try:
+            existed = backend.raw_tables() if hasattr(backend, "raw_tables") else set()
+            entity = None
             try:
                 backend.run_ddl(DDL(output.plan, schema_prefix=placement.prefix, single=placement.single).raw())
                 raw = [e for e in project.model.entities if e.layer is Layer.RAW]
@@ -933,6 +987,7 @@ def build(
                     schema = placement.schema(planned[entity.name])
                     if hasattr(backend, "add_missing_columns"):
                         backend.add_missing_columns(schema, entity, text)
+                        backend.match_column_types(schema, entity, text)
                     key = entity.name.lower()
                     location = data.get(key) or data.get(f"{(entity.source or '').lower()}.{key}")
                     before = backend.rows_in(schema, entity)
@@ -952,11 +1007,19 @@ def build(
                     if entity.name in result.loaded and project.manifest.quality.run_log:
                         counts = backend.last_load or (result.loaded[entity.name] - before, 0, None)
                         backend.record_load(placement.schema("audit"), entity.source or "raw", entity, counts)
-            except LoadError as exc:
-                result.error = str(exc)
-                return result
-            except Exception as exc:  # noqa: BLE001 - any driver error while loading
-                result.error = "loading raw tables failed: " + " ".join(str(exc).split())
+            except Exception as exc:  # noqa: BLE001 - LoadError, or any driver error while loading
+                if isinstance(exc, LoadError):
+                    message = str(exc)
+                else:
+                    message = "loading raw tables failed: " + " ".join(str(exc).split())
+                if entity is not None and hasattr(backend, "drop_if_new"):
+                    backend.drop_if_new(placement.schema(planned[entity.name]), entity, existed)
+                if data:
+                    message += (
+                        ". Nothing fetched is lost: it stays in the landing area. Fix this, then load again "
+                        "without fetching: murakumo load (canvas: Steps → Fetch and load)"
+                    )
+                result.error = message
                 return result
             finally:
                 backend.finish_loading()

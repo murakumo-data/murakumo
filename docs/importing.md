@@ -76,9 +76,11 @@ Redshift both need `murakumo[postgres]`.
 murakumo import database duckdb:///warehouse.duckdb --source erp
 murakumo import database postgresql://reader@db.internal:5432/erp --source erp --schema sales
 murakumo import database env:ERP_DATABASE_URL --source erp
-murakumo import database snowflake:///SALES_DB --source sales   # account and key from SNOWFLAKE_*
+murakumo import database snowflake:///SALES_DB --source sales
 murakumo import database env:ERP_DATABASE_URL --source erp --table sales.orders --table customers
 ```
+
+- `murakumo import database snowflake:///SALES_DB --source s…`: account and key from SNOWFLAKE_*
 
 `--table` imports only those tables (`table` or `schema.table`, repeated for several); tables
 already in the model from that source are left as they are, so you can add a database's tables a
@@ -126,8 +128,10 @@ use a sample with plenty of rows and check the result.
 ```bash
 murakumo import protobuf protos/orders.proto --source events
 murakumo import protobuf protos/orders.proto --source events --message Order --message Refund
-murakumo import protobuf protos/ --source events      # every .proto file in the folder and below
+murakumo import protobuf protos/ --source events
 ```
+
+- `murakumo import protobuf protos/ --source events`: every .proto file in the folder and below
 
 In the canvas, **New source → Protobuf (.proto)** does the same, from a file or folder in the
 project. Copy the .proto files into the project first (`protos/`, say): the tables keep their
@@ -178,9 +182,11 @@ its columns and types, which may be empty, its key, and its quality rules. See
 ## An existing dbt project
 
 ```bash
-murakumo import dbt ../their_dbt_project --dry-run    # see what it would add
+murakumo import dbt ../their_dbt_project --dry-run
 murakumo import dbt ../their_dbt_project
 ```
+
+- `murakumo import dbt ../their_dbt_project --dry-run`: see what it would add
 
 For a team that already has a dbt project. It adds:
 
@@ -204,6 +210,27 @@ the import says what is missing. Tables already in the model are left as they ar
 project is only read.
 
 **In the canvas:** the **Health** panel, **Bring in a dbt project**.
+
+## Checking types against what landed
+
+Types guessed from a sample can be wrong for the rest of the data: a date column with "Unknown"
+in it, a number column with "N/A". Once a table has landed:
+
+```bash
+murakumo source check-types companies
+```
+
+```bash
+murakumo source check-types companies --apply
+```
+
+The first reads every landed row (not a sample) and says which columns do not fit, with the
+values that do not; the second widens them (date to string, say). It never narrows a type.
+A raw table follows the model's new types on its next load.
+
+A data file of its own (`murakumo import file data/statuses.csv --source ref`, or one uploaded in
+the canvas) is declared with `from: file:PATH`, and every build loads it: a reference table needs
+no connection.
 
 ## Fetching the data
 
@@ -261,11 +288,15 @@ murakumo add entity dim_customer --layer marts --kind dimension
 murakumo add column dim_customer customer_key bigint --pk
 murakumo add column dim_customer email string --pii --classification confidential
 murakumo add relationship fct_order dim_customer --on customer_key=customer_key
-murakumo rename entity dim_customer dim_client       # relationships, mappings, metrics and the file follow
-murakumo rename column dim_client customer_key client_key   # so do keys, grain, tests and expressions
+murakumo rename entity dim_customer dim_client
+murakumo rename column dim_client customer_key client_key
 murakumo remove column dim_client email
-murakumo remove entity dim_client         # also removes its relationships and file
+murakumo remove entity dim_client
 ```
+
+- `murakumo rename entity dim_customer dim_client`: relationships, mappings, metrics and the file follow
+- `murakumo rename column dim_client customer_key client_key`: so do keys, grain, tests and expressions
+- `murakumo remove entity dim_client`: also removes its relationships and file
 
 Every change is saved and then validated, so you see straight away what else needs fixing. The
 [canvas](canvas.md) makes the same changes through the same code.

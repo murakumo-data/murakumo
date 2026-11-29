@@ -7,10 +7,13 @@ for every choice. The pipeline docs then say, step by step, how to set the platf
 so you can rebuild it without Murakumo.
 
 ```bash
-murakumo stack                                   # every part, and anything that does not go together
+murakumo stack
 murakumo stack set load=snowpipe landing=s3://acme-landing/taxi --why "loads within a minute"
-murakumo stack check                             # exits 1 when two choices do not go together
+murakumo stack check
 ```
+
+- `murakumo stack`: every part, and anything that does not go together
+- `murakumo stack check`: exits 1 when two choices do not go together
 
 In the canvas, the **Stack** panel (the layers icon on the rail) does the same.
 
@@ -55,8 +58,10 @@ when, by whom, and why (`--why`, or the **Why?** box in the canvas). Add decisio
 
 ```bash
 murakumo decisions add "Zones are fetched daily, not hourly" --why "they change a few times a year"
-murakumo decisions                              # the log, oldest first
+murakumo decisions
 ```
+
+- `murakumo decisions`: the log, oldest first
 
 The pipeline docs print the log (`generated/docs/stack.md`), so whoever rebuilds the platform
 knows why it is built the way it is.
@@ -73,9 +78,12 @@ You don't export anything by hand. Murakumo keeps secrets in the project's `.env
 
 - **On the canvas**, each secret field takes the value itself. It is written to `.env` and never
   shown again. The connection names its variable, such as `CRM_CLIENT_SECRET`.
-- **From the command line**: `murakumo secret set CRM_CLIENT_SECRET` (asks for the value without
-  showing it), `murakumo secret list` (which are set, never their values) and
-  `murakumo secret remove`.
+- **From the command line**: `murakumo secret set CRM_CLIENT_SECRET` asks for the value without
+  showing it and says how many characters it kept. It stops and asks when the value looks wrong:
+  tabs (several values pasted at once), quotes, spaces, or something that looks like a command
+  typed into the prompt by mistake. `--from-clipboard` takes it from the clipboard instead.
+  `--value` works too, but leaves the secret in your shell history. `murakumo secret list` says
+  which are set (never their values), and `murakumo secret remove` takes one out.
 - `.env` is added to `.gitignore`, and only its owner can read it.
 - `.env` is read by the canvas, every command, and the generated extract code
   (`python extract.py`).
@@ -112,10 +120,13 @@ On the canvas: **Sources → + Add source → Fetch its data… → Microsoft Dy
 The same from the command line:
 
 ```bash
-murakumo source tables crm                         # the tables the app can read
-murakumo source tables crm --table contacts        # its columns: type, how often filled, examples
+murakumo source tables crm
+murakumo source tables crm --table contacts
 murakumo source add-table crm contacts --column fullname --column emailaddress1
 ```
+
+- `murakumo source tables crm`: the tables the app can read
+- `murakumo source tables crm --table contacts`: its columns: type, how often filled, examples
 
 A table that is fetched but was never put on the canvas is not loaded; Fetch and load says so,
 and **Add table** (T) with the source chosen lists it, marked *fetched, not on the canvas*.
@@ -200,7 +211,7 @@ sources:
 | --- | --- |
 | `api_key` | `env`, `name` (the header or parameter), `location` (`header` or `query`) |
 | `bearer` | `env` |
-| `basic` | `user_env`, `password_env` |
+| `basic` | `user_env`, and `password_env` when there is a password (Companies House signs in with a key as the user name and none) |
 | `oauth2` (client credentials) | `token_url`, `client_id_env`, `client_secret_env`, `scope` |
 
 | Paging | Fields |
@@ -213,10 +224,38 @@ sources:
 
 Requests are retried on 429 and 5xx, waiting as `Retry-After` says.
 
+An endpoint can page its own way (`paging:` on the endpoint), when one API pages two endpoints
+differently. And it can be called **once per value of another table's column**, with that value in
+its path:
+
+```yaml
+        - table: companies
+          path: /search/companies
+          records: items
+        - table: officers
+          path: /company/{company_number}/officers
+          records: items
+          for_each: {table: companies, column: company_number}
+          paging: {type: offset, param: start_index, size_param: items_per_page, size: 50}
+```
+
+- The values are those `companies` has landed; the endpoint runs after it, whatever the order.
+- Each record gets the value it was fetched for (`company_number`), unless it has it already
+  (`as:` names another column).
+- Each run calls it only for values it has not fetched before; `every_time: true` calls it for all.
+
+`murakumo source connect NAME rest key=value ...` merges what it is given into the connection
+(`endpoints.1.table=search` adds a second endpoint); `--replace` starts over. Its `--help` has a
+worked example for each kind of paging and sign-in.
+
 A field whose name is not a plain column name (`@odata.etag`, `Trip Distance (mi)`) lands under the
 name its raw table's column has (`odata_etag`, `Trip_Distance_mi`), so the load finds it.
 
 ### SFTP, databases, folders and protobuf
+
+YAML files (published code lists, say) are read as rows: `format: yaml` (or a `.yml` pattern),
+with `records:` the path to the rows in the document. A mapping of code to label becomes two
+columns, `code` and `label` (`key_column`, `value_column` rename them).
 
 ```yaml
   - name: partner
@@ -297,10 +336,13 @@ murakumo source connect weather rest base_url=https://api.weather.example/v1 \
   endpoints.0.table=readings endpoints.0.path=/readings endpoints.0.records=data.items \
   --why "the weather API replaces the nightly CSV"
 murakumo source connect partner sftp --file partner.yaml
-murakumo source test weather                   # reach it, and see what it has, without landing anything
-murakumo source request weather                 # send one request and print the first records
+murakumo source test weather
+murakumo source request weather
 murakumo source disconnect weather
 ```
+
+- `murakumo source test weather`: reach it, and see what it has, without landing anything
+- `murakumo source request weather`: send one request and print the first records
 
 ### In the canvas: a request builder
 
@@ -316,12 +358,17 @@ murakumo source disconnect weather
 ## Fetching and loading
 
 ```bash
-murakumo ingest                  # fetch what is new from every connected source
+murakumo ingest
 murakumo ingest --source weather --table readings
-murakumo load --env dev          # load what has landed into the raw tables, without running dbt
-murakumo ingest --source crm --load   # fetch, then load what landed: query it straight away
-murakumo build --ingest          # fetch, load everything landed, then build
+murakumo load --env dev
+murakumo ingest --source crm --load
+murakumo build --ingest
 ```
+
+- `murakumo ingest`: fetch what is new from every connected source
+- `murakumo load --env dev`: load what has landed into the raw tables, without running dbt
+- `murakumo ingest --source crm --load`: fetch, then load what landed: query it straight away
+- `murakumo build --ingest`: fetch, load everything landed, then build
 
 ### Where files land
 
@@ -388,8 +435,10 @@ table's columns as the model names them, with `_ingested_at` and `_batch_id` bes
 
 ```bash
 pip install "murakumo[dlt]"
-murakumo ingest                                       # every source, or --source <name>
+murakumo ingest
 ```
+
+- `murakumo ingest`: every source, or --source <name>
 
 `murakumo ingest` runs the pipeline. It is an ordinary script, so anything else can run it too
 (`pip install -r generated/ingestion/dlt/requirements.txt`, then
@@ -535,11 +584,15 @@ targets:
 ## Deploying: build it for you
 
 ```bash
-murakumo stack deploy --env dev                  # the steps, in order; nothing runs
-murakumo stack deploy --env dev --sql            # with each step's SQL in full
-murakumo stack deploy --env dev --apply          # run the steps Murakumo can run
+murakumo stack deploy --env dev
+murakumo stack deploy --env dev --sql
+murakumo stack deploy --env dev --apply
 murakumo stack deploy --env dev --apply --step pipes
 ```
+
+- `murakumo stack deploy --env dev`: the steps, in order; nothing runs
+- `murakumo stack deploy --env dev --sql`: with each step's SQL in full
+- `murakumo stack deploy --env dev --apply`: run the steps Murakumo can run
 
 The steps follow the stack:
 

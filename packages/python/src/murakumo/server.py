@@ -375,6 +375,11 @@ class DynamicsBody(BaseModel):
     why: str | None = Field(default=None, max_length=2000)
 
 
+class SqlColumnsBody(BaseModel):
+    sql: str = Field(min_length=1, max_length=50000)
+    entity: str | None = None
+
+
 class UnpackKey(BaseModel):
     path: list[str] = Field(min_length=1, max_length=10)
     name: str | None = Field(default=None, max_length=200)
@@ -526,6 +531,15 @@ def _column_of(d: Diagnostic, project: Project | None, entity_id: str | None) ->
 HISTORIES: dict[Path, history_module.History] = {}  # one undo history per project the server edits
 
 
+def _added_columns(project: Project) -> dict[str, list[str]]:
+    names = project.manifest.conventions.audit_names
+    return {
+        "raw": ["_ingested_at", "_batch_id"],
+        "staging": ["_ingested_at", "_batch_id", "_source_system", "_record_hash"],
+        "modelled": [names.get("_loaded_at", "_loaded_at"), names.get("_updated_at", "_updated_at")],
+    }
+
+
 def _staging_names(project: Project) -> dict[str, str]:
     """Each raw table's staging view: what it is read as by everything after it."""
     from murakumo.generate.plan import staging_name
@@ -555,6 +569,8 @@ def state(root: Path) -> dict[str, Any]:
         "layout": {str(k): {"x": x, "y": y} for k, (x, y) in layout.items()},
         "canvas": load_canvas(root) if project is not None else {},
         "staging": _staging_names(project) if project else {},
+        # The columns Murakumo adds itself, by layer, so the canvas can show them
+        "added_columns": _added_columns(project) if project else {},
         "sources": sources_module.list_sources(project) if project else [],
         "orchestration": schedules_module.summary(project) if project else None,
         "domains": [
@@ -993,6 +1009,34 @@ def create_app(root: Path, static: Path | None = None) -> FastAPI:
 
         return change(action, rev)
 
+    @app.post("/api/queries/columns")
+    def query_columns(body: SqlColumnsBody) -> dict[str, Any]:
+        """The columns a table's SQL gives, with their types, from the query alone (no data read)."""
+        from murakumo import queries
+
+        try:
+            return {"columns": queries.columns(loaded(), body.sql, body.entity)}
+        except queries.QueryError as exc:
+            raise HTTPException(400, {"message": str(exc)}) from None
+
+    @app.post("/api/entities/{entity}/sql/columns")
+    def take_query_columns(entity: str, rev: Revision = None) -> dict[str, Any]:
+        """Give a table written as SQL the columns its query gives that it lacks, as one change."""
+        from murakumo import queries
+
+        added: list[str] = []
+
+        def action(project: Project) -> None:
+            found = project.model.entity(entity)
+            if found is None:
+                raise edit.EditError(f"no table {entity}")
+            try:
+                added.extend(queries.take_columns(project, found))
+            except queries.QueryError as exc:
+                raise edit.EditError(str(exc)) from None
+
+        return {**change(action, rev), "added": added}
+
     @app.get("/api/entities/{entity}/columns/{column}/json")
     def get_json_keys(entity: str, column: str, environment: str | None = None) -> dict[str, Any]:
         """What a JSON column holds, from a sample of the loaded table: its keys (or the names of
@@ -1038,6 +1082,19 @@ def create_app(root: Path, static: Path | None = None) -> FastAPI:
     @app.patch("/api/relationships/{relationship_id}")
     def update_relationship(relationship_id: UUID, body: Changes, rev: Revision = None) -> dict[str, Any]:
         return change(lambda p: edit.update_relationship(p, relationship_id, body), rev, previewable=True)
+
+    @app.put("/api/conventions/case")
+    def set_naming_case(body: dict[str, str], rev: Revision = None) -> dict[str, Any]:
+        """How names are checked: snake_case, or kept as written (PascalCase and the like)."""
+        from murakumo.manifest_edit import write_section
+
+        style = body.get("case")
+        if style not in ("snake", "preserve"):
+            raise HTTPException(400, {"message": "case is snake or preserve"})
+        with lock:
+            current = loaded().manifest.conventions.model_dump(exclude_defaults=True)
+            write_section(root, ("conventions",), {**current, "case": style})
+        return state(root)
 
     @app.post("/api/relationships/{relationship_id}/reverse")
     def reverse_relationship(relationship_id: UUID, rev: Revision = None) -> dict[str, Any]:
@@ -1539,7 +1596,7 @@ def create_app(root: Path, static: Path | None = None) -> FastAPI:
         return {**result, "signed_in": signed}
 
     @app.post("/api/sources/{name}/dynamics/tables")
-    def dynamics_tables(name: str, body: DynamicsTables) -> dict[str, Any]:
+    def dynamics_tables(name: str, body: DynamicsTables, rev: Revision = None) -> dict[str, Any]:
         """Fetch these tables too: make each raw table from its first rows (columns and types, with
         modifiedon as its watermark), and add its request to the connection."""
         from murakumo import dynamics, extract
@@ -1574,9 +1631,12 @@ def create_app(root: Path, static: Path | None = None) -> FastAPI:
         if samples:
 
             def action(project: Project) -> None:
+                from murakumo.source_tables import keeping_columns
+
                 for entity_set, rows in samples.items():
                     table = dynamics.table_name(entity_set)
-                    report = merge(project, import_records(rows, safe_name(name, "source"), table, path="value"))
+                    with keeping_columns(project, table):  # what is already there stays as you left it
+                        report = merge(project, import_records(rows, safe_name(name, "source"), table, path="value"))
                     entity = project.model.entity(table)
                     watermark = entity is not None and any(a.name == dynamics.WATERMARK for a in entity.attributes)
                     if entity is not None:
@@ -1591,7 +1651,7 @@ def create_app(root: Path, static: Path | None = None) -> FastAPI:
                         }
                     )
 
-            change(action, None)
+            change(action, rev)
         wanted = {m["entity_set"]: m for m in made if "error" not in m}
         endpoints = [e for e in connection.get("endpoints", []) if e.get("path", "").lstrip("/") not in wanted]
         endpoints += [dynamics.endpoint(entity_set, m["watermark"]) for entity_set, m in wanted.items()]
@@ -1625,7 +1685,7 @@ def create_app(root: Path, static: Path | None = None) -> FastAPI:
             raise HTTPException(400, {"message": str(exc)}) from None
 
     @app.post("/api/sources/{name}/tables/add")
-    def source_table_add(name: str, body: SourceTableBody) -> dict[str, Any]:
+    def source_table_add(name: str, body: SourceTableBody, rev: Revision = None) -> dict[str, Any]:
         """Put a table on the canvas with only the chosen columns (or add columns to it)."""
         from murakumo import source_tables
 
@@ -1639,7 +1699,7 @@ def create_app(root: Path, static: Path | None = None) -> FastAPI:
             except source_tables.SourceTableError as exc:
                 raise HTTPException(400, {"message": str(exc)}) from None
 
-        changed = change(action, None)
+        changed = change(action, rev)
         connection = result.pop("connection", None)
         if connection is not None:
             with lock:

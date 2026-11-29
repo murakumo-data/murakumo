@@ -29,9 +29,11 @@ Read it first if you like: [website/home/install.sh](../website/home/install.sh)
 Or with pip, on any system:
 
 ```bash
-pip install "murakumo[canvas,verify,duckdb]"   # the editor, local builds on DuckDB, and file imports
+pip install "murakumo[canvas,verify,duckdb]"
 murakumo --version
 ```
+
+- `pip install "murakumo[canvas,verify,duckdb]"`: the editor, local builds on DuckDB, and file imports
 
 Add `snowflake` or `postgres` to the brackets for those databases; `murakumo setup` says what a
 project needs, with the exact command, so you do not have to guess. With
@@ -59,8 +61,10 @@ Or give the answers as options, as in scripts and CI, where `init` never asks:
 
 ```bash
 murakumo init my_platform --target snowflake --orchestrator airflow --pattern kimball --yes
-murakumo init my_platform --empty --yes      # no example model
+murakumo init my_platform --empty --yes
 ```
+
+- `murakumo init my_platform --empty --yes`: no example model
 
 It then prints what the project needs on this machine (see below), leaving out what is already done,
 and what to run next.
@@ -71,10 +75,13 @@ init analytics`): it never runs `git init` itself, and `setup` recognises the re
 ## Changing your answers
 
 ```bash
-murakumo config                         # asks the questions again, with your answers suggested
-murakumo config --target snowflake      # or change one directly
+murakumo config
+murakumo config --target snowflake
 murakumo config --orchestrator dagster --pattern datavault
 ```
+
+- `murakumo config`: asks the questions again, with your answers suggested
+- `murakumo config --target snowflake`: or change one directly
 
 `config` edits `murakumo.yaml` in place and keeps its comments. Changing the warehouse also renames
 the database when it still has the name `init` gave it. Then run `murakumo setup` to see what the
@@ -83,11 +90,15 @@ new choices need, and `murakumo generate`.
 ## `murakumo setup`
 
 ```bash
-murakumo setup             # check, and say what to do about anything missing
-murakumo setup --connect   # also open the warehouse and source connections
-murakumo setup --check     # exit 1 if anything required is missing (for scripts)
+murakumo setup
+murakumo setup --connect
+murakumo setup --check
 murakumo setup --format json
 ```
+
+- `murakumo setup`: check, and say what to do about anything missing
+- `murakumo setup --connect`: also open the warehouse and source connections
+- `murakumo setup --check`: exit 1 if anything required is missing (for scripts)
 
 `setup` reads the manifest and checks, for this project on this machine:
 

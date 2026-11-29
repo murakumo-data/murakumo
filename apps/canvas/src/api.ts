@@ -75,6 +75,8 @@ export type Entity = {
   lookback_hours: number
   accumulating: { milestones: string[]; unit: 'day' | 'hour' | 'minute' } | null
   unknown_member: boolean | null // null: as the project's modelling.unknown_members says
+  rows?: { where: string[]; one_per: string[]; latest_by: string[] } | null // which rows it keeps
+  sql?: string | null // built from this query instead of mappings
   conformed: boolean
   history: string // none | scd1 | scd2 | scd3 | scd4 | scd6 | snapshot
   tracked: string[] // the columns scd3 keeps a previous value of, or scd6 a current value of
@@ -231,6 +233,8 @@ export type Diagnostic = {
   where: string | null
   entity_id: string | null
   column_id?: string | null // the column it is about, when it is about one
+  relationship_id?: string | null // the relationship it is about, when it is about one
+  fix?: 'reverse' | null // one click puts it right
 }
 
 export type Position = { x: number; y: number }
@@ -582,6 +586,7 @@ export type State = {
   layout: Record<string, Position>
   canvas: CanvasSettings
   staging?: Record<string, string> // each raw table's staging view, which everything after it reads
+  added_columns?: { raw: string[]; staging: string[]; modelled: string[] } // the columns Murakumo adds itself
   domains: Domain[]
   sources: SourceInfo[]
   orchestration: Orchestration | null
@@ -901,6 +906,10 @@ export const api = {
       `/entities/${encodeURIComponent(entity)}/columns/${encodeURIComponent(column)}/unpack`,
       { keys, pairs },
     ),
+  queryColumns: (sql: string, entity?: string) =>
+    request<{ columns: { name: string; type: string }[] }>('POST', '/queries/columns', { sql, entity }, false),
+  takeQueryColumns: (entity: string) =>
+    request<State & { added: string[] }>('POST', `/entities/${encodeURIComponent(entity)}/sql/columns`),
   suggestedRelationships: (entity?: string) =>
     request<Suggestions>('GET', `/relationships/suggested${entity ? `?entity=${encodeURIComponent(entity)}` : ''}`, undefined, false),
   addSuggested: (relationships: Pick<SuggestedRelationship, 'from_entity' | 'from_column' | 'to_entity' | 'to_column' | 'cardinality'>[]) =>
@@ -908,6 +917,8 @@ export const api = {
   updateRelationship: (id: string, changes: Record<string, unknown>) =>
     request<State>('PATCH', `/relationships/${id}`, changes),
   removeRelationship: (id: string) => request<State>('DELETE', `/relationships/${id}`),
+  reverseRelationship: (id: string) => request<State>('POST', `/relationships/${id}/reverse`),
+  setNamingCase: (style: 'snake' | 'preserve') => request<State>('PUT', '/conventions/case', { case: style }),
 
   addSource: (body: { name: string; kind: string; location: string }) => request<State>('POST', '/sources', body),
   nextSteps: () => request<{ steps: NextStep[] }>('GET', '/next', undefined, false),

@@ -80,6 +80,33 @@ def _quote(value: str) -> str:
     return '"' + value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") + '"'
 
 
+_COMMAND = re.compile(r"^(murakumo|uv|cd|export|pip|python|git|npm|ls|echo|cat)\b|\s--?[a-z]")
+
+
+def problems(value: str) -> list[str]:
+    """What looks wrong with a value about to be kept as a secret: what a paste or a prompt left
+    waiting tends to catch. Empty when it looks like one secret."""
+    found = []
+    if not value:
+        found.append("it is empty")
+    if "\t" in value or "\n" in value:
+        found.append("it has tabs or line breaks in it: several values pasted at once?")
+    elif " " in value.strip():
+        found.append("it has spaces in it")
+    if value != value.strip():
+        found.append("it starts or ends with a space")
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+        found.append("it is in quotes, which would be kept as part of it")
+    if _COMMAND.search(value.strip()):
+        found.append("it looks like a command: was it typed into the prompt by mistake?")
+    return found
+
+
+def describe(value: str) -> str:
+    """A secret's shape, never the secret: its length."""
+    return f"{len(value)} character{'s' if len(value) != 1 else ''}"
+
+
 def save(root: Path, name: str, value: str) -> None:
     """Set one secret in the file (adding the file, and its line in .gitignore, if need be), and in
     this process's environment, so it is used straight away."""

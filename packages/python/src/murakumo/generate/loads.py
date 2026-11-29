@@ -37,6 +37,9 @@ def _formats(project) -> dict[str, tuple[str, str]]:
             suffix = pattern.rsplit(".", 1)[-1].lower() if pattern and "." in pattern else "jsonl"
             if found is not None and getattr(found, "format", None):
                 suffix = found.format
+            if suffix in ("yaml", "yml"):  # landed as JSON lines
+                out[table] = ("json", f"{table}_*.jsonl")
+                continue
             fmt = {"csv": "csv", "tsv": "csv", "parquet": "parquet"}.get(suffix, "json")
             if connection.kind == "kafka":  # the consumer's files, or a streaming engine's part files
                 from murakumo.generate.streaming import landing_glob

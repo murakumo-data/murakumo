@@ -75,6 +75,38 @@ def mapping_reads(project: Project, mapping) -> list[ColumnRef]:
     return list(refs)
 
 
+def query_reads(project: Project, entity) -> dict[str, list[tuple[str, str]]]:
+    """For a table written as SQL: each of its columns, and the (table, column) pairs it reads.
+    Best effort: a column the SQL does not let us trace reads nothing here."""
+    if not entity.sql:
+        return {}
+    from sqlglot.lineage import lineage as trace
+
+    schema = {
+        e.name.lower(): {a.name.lower(): "text" for a in e.attributes}
+        for e in project.model.entities
+        if e is not entity
+    }
+    tables = {e.name.lower(): e for e in project.model.entities}
+    out: dict[str, list[tuple[str, str]]] = {}
+    for attribute in entity.attributes:
+        try:
+            node = trace(attribute.name.lower(), entity.sql, schema=schema, dialect="duckdb")
+        except Exception:  # noqa: BLE001 - sqlglot cannot trace every query
+            continue
+        reads = []
+        for leaf in node.walk():
+            if leaf.downstream or "." not in leaf.name:
+                continue
+            table, column = leaf.name.rsplit(".", 1)
+            source = tables.get(table.split(".")[-1].lower())
+            found = source.attribute(column) if source else None
+            if source is not None and found is not None:
+                reads.append((source.name, found.name))
+        out[attribute.name] = list(dict.fromkeys(reads))
+    return out
+
+
 def build_lineage(project: Project) -> Lineage:
     lineage = Lineage()
     for entity in project.model.entities:
@@ -87,6 +119,13 @@ def build_lineage(project: Project) -> Lineage:
             target = (entity.name, attribute.name)
             for source in mapping_reads(project, mapping):
                 flow = Flow(source, target, mapping.expression)
+                lineage.flows.append(flow)
+                lineage.upstream[target].append(flow)
+                lineage.downstream[source].append(flow)
+        for column, reads in query_reads(project, entity).items():  # a table written as SQL
+            target = (entity.name, column)
+            for source in reads:
+                flow = Flow(source, target, "written in its SQL")
                 lineage.flows.append(flow)
                 lineage.upstream[target].append(flow)
                 lineage.downstream[source].append(flow)

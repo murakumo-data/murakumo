@@ -120,6 +120,82 @@ Only `name` is required. Attributes also accept `default`, `physical_types` (an 
 target, such as `{snowflake: VARCHAR(16)}`), `source_type`, `accepted_values` (a list of codes, or
 a mapping of code to label), `example`, `business_term` and `description`.
 
+### Which rows a table keeps
+
+A modelled table (staging is not: it keeps every raw row) can keep only some rows, and one row per
+key:
+
+```yaml
+name: dim_company_type
+layer: marts
+kind: dimension
+rows:
+  where:                                  # every row must meet each one
+    - "companies.company_status = 'active'"
+  one_per: [company_type]                 # one row for each value of these columns
+  latest_by: [date_of_creation]           # the newest wins; by default, the latest loaded
+```
+
+- Conditions are written like a calculated column's expression, in DuckDB's SQL over the tables
+  its columns come from, as `table.column` (a bare column works when only one of them has it).
+  They become its `where` clause, written for each warehouse.
+- `one_per` keeps one row for each value: a lookup or dimension made from a table with a row per
+  company, for instance. It is a `row_number()` over those columns, so it works on every
+  warehouse.
+
+In the canvas: a modelled table's **Rows** section.
+
+### Tables written as SQL
+
+When a table is easier to write as a query (a union, window functions, a complex aggregate), give
+it `sql` instead of mappings:
+
+```yaml
+name: zones_per_borough
+layer: marts
+sql: |
+  select Borough as borough, count(*) as zones
+  from taxi_zone_lookup
+  where Zone is not null
+  group by Borough
+attributes:
+  - {name: borough, type: string, key: primary}
+  - {name: zones, type: bigint}
+```
+
+- One SELECT in DuckDB's SQL, over other tables by name: raw tables are read as their staging
+  views, and every table becomes a `ref()`. Murakumo writes it for your warehouse.
+- Its result is cast to the table's columns, so types, tests and data contracts hold as for any
+  table. Name every column with `AS`; a column the table has and the query does not give is an
+  error.
+- Lineage follows each column back through the query where it can.
+- In the canvas, **Built from → A SQL query** checks the query as you type, says which columns
+  it gives and their types, and **Add its new columns** puts them on the table.
+
+Prefer mappings and **Rows** where they will do: the canvas can edit them column by column, and
+lineage is exact. SQL is for what they cannot say.
+
+### Columns Murakumo adds
+
+Every raw table gets `_ingested_at` (when the row was loaded) and `_batch_id` (by which run), and
+its staging view adds `_source_system` and `_record_hash`. Every modelled table gets `_loaded_at`
+(when its source row was loaded) and `_updated_at` (when it was built). The canvas lists them
+under each table. The two a modelled table gets can be named your way:
+
+```yaml
+conventions:
+  audit_names: {_loaded_at: LoadedAt, _updated_at: UpdatedAt}
+  case: preserve        # names kept as written (PascalCase...), instead of checked for snake_case
+```
+
+### Keys
+
+`key` is `primary`, `natural` or `surrogate`. On a modelled table, a **surrogate key** is made
+for you: an MD5 hash of the columns it is mapped to, or else of the table's natural key (or its
+grain, or `rows.one_per`), so the same row gets the same key on every run, on every warehouse.
+Relationships can join on any one of a table's keys: a fact joined to a dimension's surrogate key
+is the usual Kimball pattern. The unknown member has `-1` in every key column, surrogate ones too.
+
 ### Unpacking a JSON column
 
 A raw table can keep a column of JSON as it came, and have its staging view read values out of
@@ -366,6 +442,8 @@ something looks wrong). It exits with 1 on errors, or on warnings too with `--st
 | MK328 | warning | A `regex` rule on Synapse, which has no regular expressions |
 | MK329 | error | A `regex` rule's pattern is not a regular expression |
 | MK330 | warning | A `regex` rule's column has no `example` that matches: made-up data for `verify` cannot match a pattern |
+| MK334 | error | `rows` on a raw table, or `rows.one_per` / `latest_by` naming a column the table does not have, or a condition that cannot be read |
+| MK335 | warning | A table has both `sql` and mappings: it is built from its `sql` |
 | MK333 | warning | A relationship is drawn the wrong way round: its join is on the key of the side it points from. **Reverse it** in Problems turns it round |
 | MK332 | error | A `from_json` column is not on a raw table, or its JSON column is missing, is itself unpacked, or is not JSON or text |
 | MK331 | warning | `quality.framework` names a tool Murakumo does not write rules for (it writes dbt_tests, great_expectations, soda) |

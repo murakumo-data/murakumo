@@ -83,7 +83,7 @@ def parent_hash(planner: Planner, entity: Entity, rel, parent: Entity, by_name: 
 def plan(planner: Planner, entity: Entity, model: DbtModel) -> list[DbtModel]:
     from murakumo.generate.plan import Column, DbtModel, Test, _Skip, snake
 
-    loaded = next((c for c in model.columns if c.name == "_loaded_at"), None)
+    loaded = next((c for c in model.columns if c.name == planner.audit("_loaded_at")), None)
     if loaded is None:
         planner.plan.diagnostics.append(
             error(
@@ -93,7 +93,7 @@ def plan(planner: Planner, entity: Entity, model: DbtModel) -> list[DbtModel]:
             )
         )
         raise _Skip
-    attributes = [c for c in model.columns if c.name not in ("_updated_at", "_loaded_at")]
+    attributes = [c for c in model.columns if c.name not in (planner.audit("_updated_at"), planner.audit("_loaded_at"))]
     by_name = {c.name.lower(): c for c in attributes}
     string = planner.target.physical_name("string")
     load_date = Column("load_date", loaded.sql, loaded.data_type, "When it was first loaded.")

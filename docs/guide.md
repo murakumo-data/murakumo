@@ -14,10 +14,14 @@ Anyone can then rebuild the platform, change it outside Murakumo, or stop using 
 nothing.
 
 ```bash
-murakumo guide                  # write generated/guide/, and list the chapters
-murakumo guide --open           # and open it in the browser, as one page
-murakumo guide --check          # prove it: rebuild the project from the guide alone
+murakumo guide
+murakumo guide --open
+murakumo guide --check
 ```
+
+- `murakumo guide`: write generated/guide/, and list the chapters
+- `murakumo guide --open`: and open it in the browser, as one page
+- `murakumo guide --check`: prove it: rebuild the project from the guide alone
 
 `murakumo generate` writes the guide too, so it always matches the model. Turn it off with
 `generation.guide: false`.

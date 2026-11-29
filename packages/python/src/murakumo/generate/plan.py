@@ -196,6 +196,11 @@ class Planner:
     def file(self, entity: Entity):
         return self.project.origins.get(entity.id)
 
+    def audit(self, name: str) -> str:
+        """The name of a column Murakumo adds to modelled tables (_loaded_at, _updated_at): the
+        project's own, from conventions.audit_names, or as it is."""
+        return self.project.manifest.conventions.audit_names.get(name, name)
+
     def loaded_at(self, base: Entity, alias: str) -> Column | None:
         """When the row's source row was loaded: the raw row's _ingested_at, carried through every
         modelled table as _loaded_at, so incremental tables can pick up what arrived since."""
@@ -204,15 +209,17 @@ class Planner:
         elif base.history in VERSIONED or base.kind is EntityKind.CUMULATIVE:
             return None
         else:
-            source = f"{alias}._loaded_at"
+            source = f"{alias}.{self.quote(self.audit('_loaded_at'))}"
         data_type = self.target.physical_name("timestamp_tz")
-        return Column("_loaded_at", self.cast(source, data_type), data_type, "When its source row was loaded.")
+        return Column(
+            self.audit("_loaded_at"), self.cast(source, data_type), data_type, "When its source row was loaded."
+        )
 
     def updated_at(self) -> Column:
         """When the row was last built. Cast, because ``current_timestamp`` has a different type per
         warehouse (Snowflake: TIMESTAMP_LTZ) and enforced contracts compare types exactly."""
         data_type = self.target.physical_name("timestamp_tz")
-        return Column("_updated_at", self.cast("current_timestamp", data_type), data_type)
+        return Column(self.audit("_updated_at"), self.cast("current_timestamp", data_type), data_type)
 
     def physical(self, attribute: Attribute) -> str:
         return self.target.physical(attribute.logical_type)
@@ -470,6 +477,8 @@ class Planner:
     def plan_modelled(self, entity: Entity) -> list[DbtModel]:
         if entity.kind is EntityKind.CUMULATIVE:
             return [self.cumulative(entity)]
+        if entity.sql:
+            return [self.plan_query(entity)]
         if not entity.mappings:
             self.plan.diagnostics.append(
                 warning("MK504", f"{entity.name} has no mappings, so there is nothing to generate", self.file(entity))
@@ -487,6 +496,20 @@ class Planner:
         for attribute in entity.attributes:
             data_type = self.physical(attribute)
             mapping = mapped.get(attribute.name.lower())
+            if attribute.key is KeyRole.SURROGATE and (mapping is None or not mapping.expression):
+                sql = self.surrogate_sql(entity, mapping, mapped, aliases)
+                columns.append(
+                    Column(
+                        name=attribute.name,
+                        sql=self.cast(sql, data_type),
+                        data_type=data_type,
+                        description=attribute.description
+                        or f"A hash of {self.surrogate_of(entity, mapping)}: the same row always gets the same key.",
+                        tests=self.column_tests(entity, attribute, attribute.name, history=history),
+                        meta=_meta(attribute),
+                    )
+                )
+                continue
             if mapping is None:
                 self.plan.diagnostics.append(
                     warning(
@@ -550,11 +573,12 @@ class Planner:
             description=entity.description,
             config=self.warehouse_config(entity),
         )
+        self.apply_rows(entity, model, aliases)
         if incremental and loaded is not None and entity.incremental_by == "load_time":
             # What was loaded since the last run (looking back a little, for stragglers): late rows
             # are picked up, and rows processed again are replaced by key.
             floor = self.cast("'1900-01-01'", loaded.data_type)
-            latest = f"coalesce(max(_loaded_at), {floor})"
+            latest = f"coalesce(max({self.quote(self.audit('_loaded_at'))}), {floor})"
             if entity.lookback_hours:
                 latest = f"{{{{ dbt.dateadd('hour', -{int(entity.lookback_hours)}, \"{latest}\") }}}}"
             model.incremental_filter = f"{loaded.sql} > (select {latest} from {{{{ this }}}})"
@@ -722,7 +746,9 @@ class Planner:
         versions.contract = False
         versions.config = {k: v for k, v in versions.config.items() if k != "post_hook"}  # masking: the table's
         versions.tests = []
-        versions.columns = [c for c in versions.columns if c.name not in ("_updated_at", "_loaded_at")]
+        versions.columns = [
+            c for c in versions.columns if c.name not in (self.audit("_updated_at"), self.audit("_loaded_at"))
+        ]
         for column in versions.columns:  # one row per key before the snapshot adds versions
             column.tests = [Test("unique", column.name)] if column.name in keys and len(keys) == 1 else []
         snapshot = Snapshot(
@@ -868,13 +894,14 @@ class Planner:
         """The unknown member's row, a value per column (in order), or none for a table without one."""
         if not self.has_unknown(entity):
             return []
-        keys = {k.lower() for k in self.keys_of(entity)}
+        # Every key column, surrogate ones too, holds -1 for the unknown member
+        keys = {k.lower() for k in self.keys_of(entity)} | {a.name.lower() for a in entity.attributes if a.key}
         values = []
         for column in columns:
             if fixed and column.name in fixed:
                 values.append(fixed[column.name])
                 continue
-            if column.name == "_updated_at":
+            if column.name == self.audit("_updated_at"):
                 value = "current_timestamp"
             else:
                 value = self.unknown_value(entity.attribute(column.name), column.name.lower() in keys)
@@ -999,6 +1026,218 @@ class Planner:
                 )
             joins.append(Join(alias, relation, " and ".join(pairs)))
         return joins
+
+    def surrogate_of(self, entity: Entity, mapping) -> str:
+        if mapping is not None and mapping.sources:
+            return ", ".join(mapping.sources)
+        natural = [a.name for a in entity.attributes if a.key is KeyRole.NATURAL]
+        return ", ".join(natural or list(entity.grain) or (entity.rows.one_per if entity.rows else []))
+
+    def surrogate_sql(self, entity: Entity, mapping, mapped: dict, aliases: dict[str, str]) -> str:
+        """A surrogate key: an MD5 hash of what it is made from, the same for the same row every
+        run. Its own mapping's columns, or else the table's natural key (or grain, or one row per)."""
+        parts: list[str] = []
+        if mapping is not None and mapping.sources:
+            for source in mapping.sources:
+                one = mapping.model_copy(update={"sources": [source], "expression": None})
+                parts.append(self.mapping_sql(entity, one, aliases))
+        else:
+            natural = [a.name for a in entity.attributes if a.key is KeyRole.NATURAL]
+            names = natural or list(entity.grain) or (list(entity.rows.one_per) if entity.rows else [])
+            for name in names:
+                own = mapped.get(name.lower())
+                if own is None:
+                    continue
+                parts.append(self.mapping_sql(entity, own, aliases))
+        if not parts:
+            self.plan.diagnostics.append(
+                warning(
+                    "MK503",
+                    f"{entity.name}: its surrogate key has nothing to be made from: mark its natural key "
+                    "(key: natural), or map the key to the columns it identifies",
+                    self.file(entity),
+                )
+            )
+            return "null"
+        holes = [f"murakumo_p{i}" for i in range(len(parts))]
+        generic = "md5(" + " || '|' || ".join(f"coalesce(cast({h} as varchar), '')" for h in holes) + ")"
+        dialect = "tsql" if self.target.dialect in ("fabric", "synapse") else self.target.dialect
+        written = sqlglot.transpile(generic, read=EXPRESSION_DIALECT, write=dialect)[0]
+        if dialect == "tsql":
+            written = f"convert(varchar(32), {written}, 2)"
+        for hole, part in sorted(zip(holes, parts, strict=True), key=lambda hp: -len(hp[0])):
+            written = re.sub(rf"\b{hole}\b", lambda _m, part=part: part, written)
+        return written
+
+    def apply_rows(self, entity: Entity, model: DbtModel, aliases: dict[str, str] | None) -> None:
+        """Which rows it keeps: the conditions as its where clause, and one row per key, the newest."""
+        rows = entity.rows
+        if rows is None:
+            return
+        if rows.where and aliases is not None:
+            parts = [f"({self.condition_sql(entity, text, aliases)})" for text in rows.where]
+            model.where = " and ".join([*([model.where] if model.where else []), *parts])
+        if rows.one_per:
+            names = {c.name.lower(): c.name for c in model.columns}
+            keys = [names.get(k.lower()) for k in rows.one_per]
+            if None in keys:
+                missing = [k for k in rows.one_per if k.lower() not in names]
+                self.plan.diagnostics.append(
+                    error(
+                        "MK334",
+                        f"{entity.name}: one row per {', '.join(missing)}, which it has no column for",
+                        self.file(entity),
+                    )
+                )
+                raise _Skip
+            order = [f"{self.quote(names[c.lower()])} desc" for c in rows.latest_by if c.lower() in names]
+            loaded_name = self.audit("_loaded_at")
+            if not order and loaded_name.lower() in names:
+                order = [f"{self.quote(names[loaded_name.lower()])} desc"]
+            model.extra["one_per"] = {
+                "keys": [self.quote(k) for k in keys],  # type: ignore[arg-type]
+                "order": order or [self.quote(k) for k in keys],  # type: ignore[arg-type]
+                "columns": [self.quote(c.name) for c in model.columns],
+            }
+
+    def condition_sql(self, entity: Entity, text: str, aliases: dict[str, str]) -> str:
+        """A condition over the tables a model reads (``companies.status = 'active'``, or a bare
+        column when only one of them has it), in the target dialect."""
+        resolved: dict[str, tuple[str, str]] = {}
+        bare: dict[str, list[tuple[str, str]]] = {}
+        for name, alias in aliases.items():
+            source = self.model.entity(name)
+            if source is None:
+                continue
+            _, names = self.relation(source)
+            for lower, actual in names.items():
+                resolved[f"{source.name.lower()}.{lower}"] = (alias, actual)
+                bare.setdefault(lower, []).append((alias, actual))
+        try:
+            tree = sqlglot.parse_one(text, read=EXPRESSION_DIALECT)
+        except sqlglot.errors.ParseError as exc:
+            self.plan.diagnostics.append(
+                error("MK508", f"{entity.name}: cannot read the condition {text!r}: {exc}", self.file(entity))
+            )
+            raise _Skip from None
+
+        def rewrite(node: exp.Expression) -> exp.Expression:
+            if not isinstance(node, exp.Column):
+                return node
+            if node.table:
+                found = resolved.get(f"{node.table.lower()}.{node.name.lower()}")
+            else:
+                options = bare.get(node.name.lower(), [])
+                found = options[0] if len(options) == 1 else None
+            if found is None:
+                where = f"{node.table}.{node.name}" if node.table else node.name
+                self.plan.diagnostics.append(
+                    error(
+                        "MK508",
+                        f"{entity.name}: the condition {text!r} reads {where}, which is not a column of the tables "
+                        f"its columns come from ({', '.join(sorted(aliases))}); write it as table.column",
+                        self.file(entity),
+                    )
+                )
+                raise _Skip
+            alias, column = found
+            return exp.column(column, table=alias, quoted=not re.fullmatch(r"[a-z_][a-z0-9_]*", column))
+
+        return _text_concat_arguments(tree.transform(rewrite)).sql(dialect=self.target.dialect)
+
+    def plan_query(self, entity: Entity) -> DbtModel:
+        """A table built from its own query: the tables it names become refs (or sources), and its
+        result is cast to the table's columns, so types, tests and contracts hold as for any other."""
+        try:
+            tree = sqlglot.parse_one(entity.sql or "", read=EXPRESSION_DIALECT)
+        except sqlglot.errors.ParseError as exc:
+            self.plan.diagnostics.append(
+                error("MK509", f"{entity.name}: cannot read its query: {exc}", self.file(entity))
+            )
+            raise _Skip from None
+        if not isinstance(tree, exp.Query):
+            self.plan.diagnostics.append(
+                error("MK509", f"{entity.name}: its query must be one SELECT", self.file(entity))
+            )
+            raise _Skip
+        named = {cte.alias_or_name.lower() for cte in tree.find_all(exp.CTE)}
+        holes: dict[str, str] = {}
+        reads: list[str] = []
+        for table in list(tree.find_all(exp.Table)):
+            name = table.name
+            if not name or name.lower() in named:
+                continue
+            source = self.model.entity(name)
+            if source is None or source is entity:
+                self.plan.diagnostics.append(
+                    error(
+                        "MK509",
+                        f"{entity.name}: its query reads {name}, which is not a table of the model",
+                        self.file(entity),
+                    )
+                )
+                raise _Skip
+            relation, _ = self.relation(source)
+            reads.append(source.name)
+            hole = f"murakumo_table_{len(holes)}"
+            holes[hole] = relation
+            alias = table.alias or source.name
+            table.replace(exp.alias_(exp.to_table(hole), alias, table=True) if alias else exp.to_table(hole))
+        written = tree.sql(dialect=self.target.dialect, pretty=True)
+        for hole, relation in holes.items():
+            written = re.sub(rf"\b{hole}\b", lambda _m, r=relation: r, written)
+        selects = tree.selects if hasattr(tree, "selects") else []
+        made = {(s.alias_or_name or "").lower() for s in selects}
+        if "*" not in made:
+            missing = [a.name for a in entity.attributes if a.name.lower() not in made]
+            if missing:
+                self.plan.diagnostics.append(
+                    error(
+                        "MK509",
+                        f"{entity.name}: its query gives no {', '.join(missing)}; name each column with AS",
+                        self.file(entity),
+                    )
+                )
+                raise _Skip
+        alias = "query"
+        history = entity.history in VERSIONED
+        columns = [
+            Column(
+                name=a.name,
+                sql=self.cast(f"{alias}.{self.quote(a.name)}", self.physical(a)),
+                data_type=self.physical(a),
+                description=a.description,
+                tests=self.column_tests(entity, a, a.name, history=history),
+                meta=_meta(a),
+            )
+            for a in entity.attributes
+        ]
+        columns.append(self.updated_at())
+        names = {a.name.lower(): a.name for a in entity.attributes}
+        tests: list[Test] = []
+        for rule in entity.tests:
+            tests.extend(self.rule_tests(rule, None, names))
+        unique_columns = list(entity.grain) or [a.name for a in entity.primary_key]
+        if len(unique_columns) > 1 and not history:
+            tests.append(Test("murakumo_unique_combination", None, {"columns": unique_columns}))
+        model = DbtModel(
+            name=entity.name,
+            layer=entity.layer.value,
+            folder=f"{entity.layer.value}/{snake(entity.domain or 'core')}",
+            entity=entity,
+            relation="(\n" + "\n".join("        " + line for line in written.splitlines()) + "\n    ) as written",
+            alias=alias,
+            columns=columns,
+            materialized="table",
+            unique_key=unique_columns,
+            tests=tests,
+            contract=self.contracts and entity.layer is Layer.MARTS and not history,
+            description=entity.description,
+            config=self.warehouse_config(entity),
+        )
+        model.extra["reads"] = list(dict.fromkeys(reads))
+        self.apply_rows(entity, model, None)
+        return model
 
     def mapping_sql(self, entity: Entity, mapping, aliases: dict[str, str]) -> str:
         """The mapping as SQL over the staged columns, in the target dialect."""

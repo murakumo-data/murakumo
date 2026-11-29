@@ -35,8 +35,10 @@ cd packages/python && uv sync && uv run murakumo --version
 uv run murakumo init ../../local-data/demo && uv run murakumo validate ../../local-data/demo
 uv run murakumo verify -p ../../examples/commerce
 cd ../../apps/canvas && npm install && npm run build
-cd ../../packages/python && uv run murakumo canvas ../../examples/commerce   # the visual editor
+cd ../../packages/python && uv run murakumo canvas ../../examples/commerce
 ```
+
+- `cd ../../packages/python && uv run murakumo canvas ../../…`: the visual editor
 
 Releases: [RELEASING.md](RELEASING.md). Contributing: [CONTRIBUTING.md](CONTRIBUTING.md). Reporting a
 vulnerability: [SECURITY.md](SECURITY.md).

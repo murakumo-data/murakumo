@@ -10,6 +10,7 @@ import { ColumnValues, DataTab, RelatedColumns } from './Explore'
 import { primaryKey } from './column-rank'
 import { ColumnSearch } from './ColumnSearch'
 import { UnpackDialog } from './Unpack'
+import { RowsAndQuery } from './RowsAndQuery'
 import { SuggestedRelationships } from './SuggestedRelationships'
 import { KIND_WORDS, LAYER_WORDS, useMode } from './mode'
 import { LabelSelect } from './Labels'
@@ -161,7 +162,6 @@ function ColumnDetails(props: {
       )
       .map((k) => `${r.from}.${k.from} → ${r.to}.${k.to}${r.role ? ` (${r.role})` : ''}`),
   )
-  const key = column.key ? `${column.key} key` : null
   const rules = (column.tests ?? []).map((rule) => rule.type.replace(/_/g, ' '))
   const showing = lineageOf?.entity === entity.name && lineageOf.column === column.name
   const unpackable =
@@ -185,7 +185,18 @@ function ColumnDetails(props: {
           <TextField label={`${column.name} type`} value={column.type} options={state.choices.types} disabled={disabled} onSave={(type) => type && saveColumn({ type })} />
         </dd>
         <dt>Key</dt>
-        <dd>{key ?? <span className="muted">none</span>}</dd>
+        <dd>
+          <SelectField
+            label={`${column.name} key`}
+            value={column.key ?? 'none'}
+            options={['none', 'primary', 'natural', 'surrogate']}
+            disabled={disabled}
+            onSave={(value) => saveColumn({ key: value && value !== 'none' ? value : null })}
+          />
+          {column.key === 'surrogate' && entity.layer !== 'raw' && (
+            <span className="muted small"> A hash of what it is mapped to, or of the natural key: made for you.</span>
+          )}
+        </dd>
         {column.from_json && (
           <>
             <dt>Unpacked from</dt>
@@ -724,6 +735,8 @@ function EntityForm({ state, entity, run, issues, lineageOf, onLineage, onJob }:
           />
         </Row>
       </section>
+
+      {entity.layer !== 'raw' && entity.kind !== 'cumulative' && <RowsAndQuery entity={entity} run={run} disabled={disabled} />}
 
       <section className="section">
         <div className="section__head">

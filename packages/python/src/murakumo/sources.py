@@ -145,8 +145,6 @@ def set_from(project: Project, name: str, line: str) -> SourceDeclaration:
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
         raise SourceError(f"{name!r} is not a valid name: use letters, digits and underscores")
     existing = _declaration(project, name)
-    if existing is None and project.model.source(name):
-        raise SourceError(f"source {name!r} already exists and is not read from a database")
     entries = [s.model_dump(by_alias=True, exclude_defaults=True) for s in project.manifest.sources]
     if existing is None:
         entries.append({"name": name, "from": line})

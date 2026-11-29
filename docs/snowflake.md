@@ -17,8 +17,10 @@ mkdir -p ~/.snowflake && chmod 700 ~/.snowflake
 openssl genrsa 2048 | openssl pkcs8 -topk8 -inform PEM -out ~/.snowflake/murakumo_rsa_key.p8 -nocrypt
 chmod 600 ~/.snowflake/murakumo_rsa_key.p8
 openssl rsa -in ~/.snowflake/murakumo_rsa_key.p8 -pubout -out ~/.snowflake/murakumo_rsa_key.pub
-grep -v "PUBLIC KEY" ~/.snowflake/murakumo_rsa_key.pub | tr -d '\n'; echo   # the public key, for step 2
+grep -v "PUBLIC KEY" ~/.snowflake/murakumo_rsa_key.pub | tr -d '\n'; echo
 ```
+
+- `grep -v "PUBLIC KEY" ~/.snowflake/murakumo_rsa_key.pub |…`: the public key, for step 2
 
 The `.p8` file is the private key: it never leaves your machine and is never committed. For
 production, encrypt it (drop `-nocrypt`) or keep it in a secrets manager.
@@ -69,8 +71,10 @@ Your account identifier is in Snowsight under your name, then your account, then
 export SNOWFLAKE_ACCOUNT="ORGNAME-ACCOUNT"
 export SNOWFLAKE_USER="MURAKUMO_DBT"
 export SNOWFLAKE_PRIVATE_KEY_PATH="$HOME/.snowflake/murakumo_rsa_key.p8"
-export SNOWFLAKE_DATABASE="COMMERCE"        # optional; see below
+export SNOWFLAKE_DATABASE="COMMERCE"
 ```
+
+- `export SNOWFLAKE_DATABASE="COMMERCE"`: optional; see below
 
 Put them in `~/.zshrc` (or your shell's profile) to keep them. None of them is secret.
 
@@ -98,8 +102,10 @@ SQL.
 ## Generate
 
 ```bash
-murakumo generate --warehouse snowflake     # or set targets.warehouse.type: snowflake
+murakumo generate --warehouse snowflake
 ```
+
+- `murakumo generate --warehouse snowflake`: or set targets.warehouse.type: snowflake
 
 The generated `profiles.yml` reads the same variables: key-pair login, role
 `SNOWFLAKE_ROLE_<ENV>` (`SNOWFLAKE_ROLE_PERSONAL` for your own builds), warehouse

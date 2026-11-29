@@ -284,6 +284,15 @@ def import_odcs(
     finish(project)
 
 
+def _in_project(project, location: str) -> str:
+    """A path typed from wherever the command runs, or from the project's folder (-p): whichever
+    exists. URLs and globs are left as they are."""
+    if "://" in location or any(c in location for c in "*?[") or Path(location).exists():
+        return location
+    inside = project.root / location
+    return str(inside) if inside.exists() else location
+
+
 @import_app.command("file")
 def import_file_command(
     location: str = typer.Argument(..., help="Path, glob or https:// URL of a Parquet, CSV or JSON file."),
@@ -297,8 +306,25 @@ def import_file_command(
     from murakumo.importers.files import import_file
 
     project = open_project(project_path)
+    location = _in_project(project, location)
     imports = _guarded(lambda: [import_file(location, safe_name(source, "source"), name=name, fmt=format)])
     apply_imports(project, imports, dry_run, prune=False)
+    declared = any(d.name.lower() == source.lower() for d in project.manifest.sources)
+    if not dry_run and not declared and "://" not in location and Path(location).is_file():
+        # A file of its own (a reference table): declared, so every build loads it
+        from murakumo.sources import SourceError, set_from
+
+        path = Path(location).resolve()
+        written = (
+            path.relative_to(project.root.resolve()).as_posix()
+            if path.is_relative_to(project.root.resolve())
+            else str(path)
+        )
+        try:
+            set_from(open_project(project_path), safe_name(source, "source"), f"file:{written}")
+            console.print(f"Declared {source} in murakumo.yaml (from: file:{written}): every build loads it.")
+        except SourceError:
+            pass
 
 
 @import_app.command("openapi")

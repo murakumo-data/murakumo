@@ -179,6 +179,9 @@ def verify_command(
     data: list[str] = typer.Option(
         None, "--data", help="Load a real file into a raw table: TABLE=PATH_OR_URL. Repeat for several."
     ),
+    landed: bool = typer.Option(
+        False, "--landed", help="Load what each fetched table has landed (the real data), instead of made-up rows."
+    ),
     limit: int | None = typer.Option(None, help="Load at most this many rows from each --data file."),
     keep: Path | None = typer.Option(None, help="Keep the build folder here, to inspect the project and database."),
     once: bool = typer.Option(False, "--once", help="Build once; skip the second, incremental build."),
@@ -207,6 +210,15 @@ def verify_command(
         fail("the model has errors; fix them before verifying")
         raise typer.Exit(1)
     files = _data_files(project, data)
+    if landed:
+        from murakumo.ingest import landed as landed_files
+
+        found = landed_files(project)
+        if not found:
+            fail("nothing has landed yet: fetch the sources first (murakumo ingest)")
+            raise typer.Exit(1)
+        files = {**found, **files}
+        console.print(f"Verifying on what {len(found)} table(s) have landed; the rest get made-up rows.")
     select = None
     if changed_since:
         from murakumo import slim
@@ -335,6 +347,9 @@ def build_command(
         fail("the model has errors; fix them before building")
         raise typer.Exit(1)
     files = _data_files(project, data)
+    from murakumo.ingest import reference_files
+
+    files = {**reference_files(project), **files}  # reference files of their own: loaded every build, once each
     if ingest:
         from murakumo import ingest as ingesting
 
