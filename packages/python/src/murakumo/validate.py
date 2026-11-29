@@ -545,6 +545,10 @@ def _check_entity(
                 out.append(
                     error("MK334", f"rows.where: cannot read {text!r}: {str(exc).splitlines()[0]}", file, "rows")
                 )
+    if entity.sql and entity.rows and entity.rows.where:
+        out.append(
+            warning("MK335", "it is built from its sql, so write its conditions in the query's WHERE", file, "rows")
+        )
     if entity.sql and entity.mappings:
         out.append(warning("MK335", "it is built from its sql, so its mappings are not used", file, "mappings"))
     for attribute in entity.attributes:

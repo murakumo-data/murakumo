@@ -94,6 +94,23 @@ over the tables the entity is built from, written `entity.column` (or just `colu
 mapping source names its table), and is translated for each warehouse. The canvas checks and
 previews expressions as you write them; see [the canvas](canvas.md#what-you-can-do).
 
+A value per condition is a `CASE` expression:
+
+```yaml
+  - target: company_band
+    sources: [companies.company_status, companies.company_type]
+    expression: |
+      case
+        when companies.company_status = 'active' and companies.company_type = 'plc' then 'Listed'
+        when companies.company_status = 'active' then 'Trading'
+        else 'Closed'
+      end
+```
+
+On Fabric and Synapse, which have no true and false values, `then true` is written as `then 1`, and
+a condition given as a column's value (`companies.company_status = 'active'`) as
+`case when … then 1 else 0 end`.
+
 **Domains** group entities by business area. List them in `murakumo.yaml`, with an owner if you
 like, and set `domain:` on each entity; an entity's domain must be listed (MK202):
 
@@ -142,8 +159,13 @@ rows:
 - `one_per` keeps one row for each value: a lookup or dimension made from a table with a row per
   company, for instance. It is a `row_number()` over those columns, so it works on every
   warehouse.
+- `distinct: true` drops rows that repeat another in every column, like `SELECT DISTINCT`. Use
+  `one_per` instead when rows can differ in other columns and you want one per key.
+- A table written as SQL keeps the rows its query gives: put conditions in its `WHERE` and use
+  `SELECT DISTINCT` there.
 
-In the canvas: a modelled table's **Rows** section.
+In the canvas: a modelled table's **Rows** section. **Repeated rows** chooses Keep all, Distinct or
+One per key; for One per key, pick the key columns from the list.
 
 ### Tables written as SQL
 
@@ -443,7 +465,7 @@ something looks wrong). It exits with 1 on errors, or on warnings too with `--st
 | MK329 | error | A `regex` rule's pattern is not a regular expression |
 | MK330 | warning | A `regex` rule's column has no `example` that matches: made-up data for `verify` cannot match a pattern |
 | MK334 | error | `rows` on a raw table, or `rows.one_per` / `latest_by` naming a column the table does not have, or a condition that cannot be read |
-| MK335 | warning | A table has both `sql` and mappings: it is built from its `sql` |
+| MK335 | warning | A table has both `sql` and mappings, or `rows.where` beside its `sql`: it is built from its `sql` alone |
 | MK333 | warning | A relationship is drawn the wrong way round: its join is on the key of the side it points from. **Reverse it** in Problems turns it round |
 | MK332 | error | A `from_json` column is not on a raw table, or its JSON column is missing, is itself unpacked, or is not JSON or text |
 | MK331 | warning | `quality.framework` names a tool Murakumo does not write rules for (it writes dbt_tests, great_expectations, soda) |

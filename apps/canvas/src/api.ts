@@ -75,7 +75,7 @@ export type Entity = {
   lookback_hours: number
   accumulating: { milestones: string[]; unit: 'day' | 'hour' | 'minute' } | null
   unknown_member: boolean | null // null: as the project's modelling.unknown_members says
-  rows?: { where: string[]; one_per: string[]; latest_by: string[] } | null // which rows it keeps
+  rows?: { where: string[]; one_per: string[]; latest_by: string[]; distinct?: boolean } | null // which rows it keeps
   sql?: string | null // built from this query instead of mappings
   conformed: boolean
   history: string // none | scd1 | scd2 | scd3 | scd4 | scd6 | snapshot

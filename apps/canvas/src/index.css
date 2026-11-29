@@ -5598,7 +5598,14 @@ button.mapping__sources code {
 .rows-query__add { display: flex; gap: 6px; align-items: center; }
 .rows-query__add .input { flex: 1; min-width: 0; }
 .rows-query__label { margin: 10px 0 0; font-weight: 500; }
-.rows-query__keys { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 4px 0; }
+.rows-query__keys { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 4px 0; }
+.rows-query__key { display: inline-flex; align-items: center; gap: 2px; }
+.rows-query__key .icon-button { padding: 0; width: 16px; height: 16px; }
+.rows-query__keys select { max-width: 100%; }
+.rows-query__repeats { display: grid; gap: 4px; justify-items: start; }
+.rows-query__repeats .muted { margin: 0; }
+.rows-query__newest { display: flex; gap: 6px; align-items: center; justify-content: flex-start; }
+.rows-query__newest span { white-space: nowrap; }
 .rows-query__sql { display: grid; gap: 6px; margin-bottom: 8px; }
 .rows-query__editor { font-family: var(--mono); font-size: 12px; width: 100%; box-sizing: border-box; resize: vertical; }
 
