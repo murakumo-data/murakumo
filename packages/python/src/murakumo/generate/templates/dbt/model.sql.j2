@@ -17,7 +17,7 @@ with {{ model.alias }} as (
 {%- set one_per = model.extra.get('one_per') %}
 {%- if one_per %},
 
--- One row for each {{ one_per['keys'] | join(', ') }}: the first by {{ one_per['order'] | join(', ') }}.
+-- {{ one_per['note'] if one_per.get('note') else 'One row for each ' ~ (one_per['keys'] | join(', ')) ~ ': the first by ' ~ (one_per['order'] | join(', ')) }}.
 ranked as (
 
 select

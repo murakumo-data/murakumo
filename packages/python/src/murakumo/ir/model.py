@@ -369,11 +369,14 @@ class Rows(IRModel):
     the columns its mappings read (``companies.company_status = 'active'``).
     ``one_per``: this table's columns, to keep one row for each of their values (a lookup from a
     table with a row per company, say). Which row: the newest by ``latest_by`` (this table's
-    columns, newest first), or by when it was loaded."""
+    columns, newest first), or by when it was loaded.
+    ``distinct``: drop rows that repeat another in every column (SELECT DISTINCT); ``one_per``,
+    when set, already keeps one row per key."""
 
     where: list[str] = Field(default_factory=list)
     one_per: list[Name] = Field(default_factory=list)
     latest_by: list[Name] = Field(default_factory=list)
+    distinct: bool = False
 
 
 class Entity(Node):

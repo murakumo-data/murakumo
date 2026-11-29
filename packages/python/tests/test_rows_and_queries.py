@@ -77,6 +77,97 @@ def test_conditions_and_one_row_per_key_build_on_real_rows(tmp_path):
     assert counts == [("Bronx", 1), ("EWR", 1), ("Manhattan", 1), ("Queens", 3)]
 
 
+def test_distinct_rows_drop_exact_repeats(tmp_path):
+    zones_seen = {
+        "name": "service_zones",
+        "layer": "marts",
+        "attributes": [
+            {"name": "borough", "type": "string", "key": "primary", "nullable": False},
+            {"name": "service_zone", "type": "string", "key": "primary", "nullable": False},
+        ],
+        "mappings": [
+            {"target": "borough", "sources": ["taxi_zone_lookup.Borough"]},
+            {"target": "service_zone", "sources": ["taxi_zone_lookup.service_zone"]},
+        ],
+        "rows": {"distinct": True},
+    }
+    project = _project(tmp_path, zones_seen)
+    sql = next(v for k, v in generate(project).files.items() if k.endswith("service_zones.sql"))
+    assert "-- Rows that repeat another in every column, once." in sql and "murakumo_row = 1" in sql
+    zones = tmp_path / "zones.csv"
+    zones.write_text(ZONES)
+    keep = tmp_path / "build"
+    verify(project, rows=20, data={"taxi_zone_lookup": str(zones)}, keep=keep, rerun=False)
+    connection = duckdb.connect(str(keep / "verify.duckdb"), read_only=True)
+    found = connection.execute("select borough, service_zone from marts.service_zones order by 1").fetchall()
+    connection.close()
+    assert found == [
+        ("Bronx", "Boro Zone"),
+        ("EWR", "EWR"),
+        ("Manhattan", "Yellow Zone"),
+        ("Queens", "Boro Zone"),
+    ]
+
+
+def test_conditions_on_a_sql_table_are_flagged(tmp_path):
+    project = _project(tmp_path, {**COUNTS, "rows": {"where": ["zones > 1"]}})
+    assert any(d.code == "MK335" and "WHERE" in d.message for d in validate_project(project))
+
+
+def test_case_when_columns_are_written_for_each_warehouse(tmp_path):
+    band = (
+        "case\n"
+        "  when taxi_zone_lookup.service_zone = 'Yellow Zone' then 'Core'\n"
+        "  when taxi_zone_lookup.Borough in ('Queens', 'Bronx') then 'Outer'\n"
+        "  else 'Other'\n"
+        "end"
+    )
+    zones = {
+        "name": "zone_band",
+        "layer": "marts",
+        "attributes": [
+            {"name": "zone", "type": "string"},
+            {"name": "band", "type": "string"},
+            {"name": "core", "type": "boolean"},
+            {"name": "is_ewr", "type": "boolean"},
+        ],
+        "mappings": [
+            {"target": "zone", "sources": ["taxi_zone_lookup.Zone"]},
+            {"target": "band", "sources": ["taxi_zone_lookup.service_zone", "taxi_zone_lookup.Borough"], "expression": band},
+            {
+                "target": "core",
+                "sources": ["taxi_zone_lookup.service_zone"],
+                "expression": "case when taxi_zone_lookup.service_zone = 'Yellow Zone' then true else false end",
+            },
+            {"target": "is_ewr", "sources": ["taxi_zone_lookup.Borough"], "expression": "taxi_zone_lookup.Borough = 'EWR'"},
+        ],
+    }
+    query = {
+        **COUNTS,
+        "attributes": [*COUNTS["attributes"], {"name": "big", "type": "boolean"}],
+        "sql": "select Borough as borough, count(*) as zones, count(*) > 1 as big from taxi_zone_lookup group by Borough",
+    }
+    project = _project(tmp_path, zones, query)
+    for warehouse in ("fabric", "synapse"):
+        files = generate(project, warehouse).files
+        sql = next(v for k, v in files.items() if k.endswith("zone_band.sql"))
+        assert "(1 = 1)" not in sql and "THEN 1 ELSE 0 END" in sql
+        assert "CASE WHEN taxi_zone_lookup.borough = 'EWR' THEN 1 ELSE 0 END" in sql
+        counts = next(v for k, v in files.items() if k.endswith("zones_per_borough.sql"))
+        assert "THEN 1 ELSE 0 END AS big" in counts
+    snowflake = next(v for k, v in generate(project, "snowflake").files.items() if k.endswith("zone_band.sql"))
+    assert "THEN TRUE ELSE FALSE END" in snowflake
+    data = tmp_path / "zones.csv"
+    data.write_text(ZONES)
+    keep = tmp_path / "build"
+    verify(project, rows=20, data={"taxi_zone_lookup": str(data)}, keep=keep, rerun=False)
+    connection = duckdb.connect(str(keep / "verify.duckdb"), read_only=True)
+    found = connection.execute("select zone, band, core from marts.zone_band order by 1").fetchall()
+    connection.close()
+    assert found[:2] == [("Allerton", "Outer", False), ("Alphabet City", "Core", True)]
+    assert found[-1] == ("Newark Airport", "Other", False)
+
+
 def test_queries_are_written_for_each_warehouse_and_read_other_tables_by_ref(tmp_path):
     project = _project(tmp_path, COUNTS)
     sql = next(v for k, v in generate(project, "snowflake").files.items() if k.endswith("zones_per_borough.sql"))

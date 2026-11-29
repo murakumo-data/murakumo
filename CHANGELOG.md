@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Repeated rows in the inspector: Keep all, Distinct (drop rows that repeat another in every column,
+  `rows: {distinct: true}`), or One per key, with key columns picked from a list instead of a box per
+  column, so a wide table stays tidy.
+- A table built from SQL says to write its conditions in the query's WHERE; conditions set on it
+  outside the query are flagged (MK335), since the query decides its rows.
+- `CASE WHEN` columns on Fabric and Synapse: `then true` / `else false`, and a condition used as a
+  column's value, were written as `(1 = 1)`, which SQL Server rejects. They are now 1 and 0, in
+  calculated columns and in tables written as SQL. The model docs show a `CASE` column.
+
 ## 1.5.0 (2026-11-29)
 
 **Added**

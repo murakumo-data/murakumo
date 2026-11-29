@@ -1077,6 +1077,18 @@ class Planner:
         if rows.where and aliases is not None:
             parts = [f"({self.condition_sql(entity, text, aliases)})" for text in rows.where]
             model.where = " and ".join([*([model.where] if model.where else []), *parts])
+        if rows.distinct and not rows.one_per:
+            # Every column of the table but Murakumo's own: rows that repeat another in all of them
+            own = {self.audit("_updated_at").lower(), self.audit("_loaded_at").lower()}
+            keys = [c.name for c in model.columns if c.name.lower() not in own]
+            loaded_name = self.audit("_loaded_at")
+            loaded = [c.name for c in model.columns if c.name.lower() == loaded_name.lower()]
+            model.extra["one_per"] = {
+                "note": "Rows that repeat another in every column, once",
+                "keys": [self.quote(k) for k in keys],
+                "order": [f"{self.quote(c)} desc" for c in loaded] or [self.quote(k) for k in keys],
+                "columns": [self.quote(c.name) for c in model.columns],
+            }
         if rows.one_per:
             names = {c.name.lower(): c.name for c in model.columns}
             keys = [names.get(k.lower()) for k in rows.one_per]
@@ -1183,6 +1195,11 @@ class Planner:
             holes[hole] = relation
             alias = table.alias or source.name
             table.replace(exp.alias_(exp.to_table(hole), alias, table=True) if alias else exp.to_table(hole))
+        if self.target.dialect in T_SQL:
+            for select in list(tree.find_all(exp.Select)):
+                for projection in select.expressions:
+                    target = projection.this if isinstance(projection, exp.Alias) else projection
+                    target.replace(_bit_values(target.copy(), self.target.dialect))
         written = tree.sql(dialect=self.target.dialect, pretty=True)
         for hole, relation in holes.items():
             written = re.sub(rf"\b{hole}\b", lambda _m, r=relation: r, written)
@@ -1285,7 +1302,8 @@ class Planner:
             alias, column = resolved[key]
             return exp.column(column, table=alias, quoted=not re.fullmatch(r"[a-z_][a-z0-9_]*", column))
 
-        return _text_concat_arguments(tree.transform(rewrite)).sql(dialect=self.target.dialect)
+        tree = _bit_values(_text_concat_arguments(tree.transform(rewrite)), self.target.dialect)
+        return tree.sql(dialect=self.target.dialect)
 
     def warehouse_config(self, entity: Entity) -> dict:
         config: dict = {}
@@ -1403,6 +1421,35 @@ def _text_concat_arguments(tree: exp.Expression) -> exp.Expression:
             + [a if isinstance(a, exp.Literal) and a.is_string else exp.cast(a, "VARCHAR") for a in arguments[start:]],
         )
     return tree
+
+
+T_SQL = ("fabric", "synapse", "tsql")
+
+
+def _bit_values(tree: exp.Expression, dialect: str) -> exp.Expression:
+    """On SQL Server's family (Fabric, Synapse), true and false are not values, only conditions:
+    ``case when x then true else false end`` must give 1 and 0, and a condition given as a value
+    (``a = b``) must become ``case when a = b then 1 else 0 end``. Elsewhere the tree is unchanged."""
+    if dialect not in T_SQL:
+        return tree
+
+    def value(node: exp.Expression) -> exp.Expression:
+        inner = node.unnest() if isinstance(node, exp.Paren) else node
+        if isinstance(inner, exp.Boolean):
+            return exp.Literal.number(1 if inner.this else 0)
+        if isinstance(inner, (exp.Predicate, exp.Connector, exp.Not)):
+            return exp.Case(ifs=[exp.If(this=inner.copy(), true=exp.Literal.number(1))], default=exp.Literal.number(0))
+        return node
+
+    for node in list(tree.find_all(exp.If, exp.Case, exp.Coalesce)):
+        if isinstance(node, exp.If) and node.args.get("true") is not None:
+            node.set("true", value(node.args["true"]))
+        elif isinstance(node, exp.Case) and node.args.get("default") is not None:
+            node.set("default", value(node.args["default"]))
+        elif isinstance(node, exp.Coalesce):
+            node.set("this", value(node.this))
+            node.set("expressions", [value(e) for e in node.expressions])
+    return value(tree)
 
 
 def quote_identifier(name: str, dialect: str) -> str:
