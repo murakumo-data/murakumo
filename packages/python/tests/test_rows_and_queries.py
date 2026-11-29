@@ -133,19 +133,30 @@ def test_case_when_columns_are_written_for_each_warehouse(tmp_path):
         ],
         "mappings": [
             {"target": "zone", "sources": ["taxi_zone_lookup.Zone"]},
-            {"target": "band", "sources": ["taxi_zone_lookup.service_zone", "taxi_zone_lookup.Borough"], "expression": band},
+            {
+                "target": "band",
+                "sources": ["taxi_zone_lookup.service_zone", "taxi_zone_lookup.Borough"],
+                "expression": band,
+            },
             {
                 "target": "core",
                 "sources": ["taxi_zone_lookup.service_zone"],
                 "expression": "case when taxi_zone_lookup.service_zone = 'Yellow Zone' then true else false end",
             },
-            {"target": "is_ewr", "sources": ["taxi_zone_lookup.Borough"], "expression": "taxi_zone_lookup.Borough = 'EWR'"},
+            {
+                "target": "is_ewr",
+                "sources": ["taxi_zone_lookup.Borough"],
+                "expression": "taxi_zone_lookup.Borough = 'EWR'",
+            },
         ],
     }
     query = {
         **COUNTS,
         "attributes": [*COUNTS["attributes"], {"name": "big", "type": "boolean"}],
-        "sql": "select Borough as borough, count(*) as zones, count(*) > 1 as big from taxi_zone_lookup group by Borough",
+        "sql": (
+            "select Borough as borough, count(*) as zones, count(*) > 1 as big "
+            "from taxi_zone_lookup group by Borough"
+        ),
     }
     project = _project(tmp_path, zones, query)
     for warehouse in ("fabric", "synapse"):
