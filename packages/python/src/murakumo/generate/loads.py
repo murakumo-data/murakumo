@@ -81,7 +81,7 @@ class DuckDB:
         return "VARCHAR" if self.text else self.plan.target.physical(attribute.logical_type)
 
     def reader(self, entity: Entity, fmt: str, files: str) -> str:
-        types = ", ".join(f"{_literal(a.name)}: {_literal(self.type_of(a))}" for a in entity.attributes)
+        types = ", ".join(f"{_literal(a.name)}: {_literal(self.type_of(a))}" for a in entity.stored_attributes)
         if fmt == "csv":
             return f"read_csv({_literal(files)}, header = true, filename = true, types = {{{types}}})"
         if fmt == "parquet":
@@ -91,9 +91,9 @@ class DuckDB:
     def script(self, source: str, schema: str, entity: Entity, mode: str, fmt: str, files: str) -> str:
         table = f"{self.q(schema)}.{self.q(entity.name)}"
         name = _literal(entity.name)
-        columns = ", ".join(self.q(a.name) for a in entity.attributes)
+        columns = ", ".join(self.q(a.name) for a in entity.stored_attributes)
         selected = ", ".join(
-            f"cast({self.q(a.name)} as {self.type_of(a)}) as {self.q(a.name)}" for a in entity.attributes
+            f"cast({self.q(a.name)} as {self.type_of(a)}) as {self.q(a.name)}" for a in entity.stored_attributes
         )
         seen = (
             f"parse_filename(filename) not in (select parse_filename(path) from {AUDIT}.loaded_files "

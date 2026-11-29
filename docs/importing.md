@@ -38,6 +38,40 @@ Bad rows are reported with their row number and skipped; the rest still import.
 
 ## Databases
 
+### Signing in from the canvas
+
+**Sources → + Add source** offers Snowflake, PostgreSQL, Amazon Redshift, Google BigQuery and
+Databricks. Each asks for what you would type into any client for it:
+
+| Kind | Asks for |
+| --- | --- |
+| Snowflake | account (or the URL you sign in at), database, warehouse, role; your user, and a password, key file or browser SSO |
+| PostgreSQL | host, port, database, SSL; your user and password |
+| Amazon Redshift | the cluster or workgroup endpoint (paste it whole: `:5439/dev` fills the port and database); your user and password |
+| Google BigQuery | project, a dataset (or all of them), location; gcloud or a service account key file |
+| Databricks | a SQL warehouse's server hostname and HTTP path, a catalog; an access token |
+
+**Sign in** checks the sign-in on the database (as whom, and its schemas) before anything is
+saved to the model. Then:
+
+- what the team shares (the account or host, database, warehouse) goes in the source's `from:`
+  line in `murakumo.yaml`, such as
+  `introspect:snowflake://MYORG-ACC/ANALYTICS?warehouse=WH&auth=password&user_env=CRM_SNOWFLAKE_USER&password_env=CRM_SNOWFLAKE_PASSWORD`;
+- what is yours (user, password, key file, token) goes in the project's `.env`, under names of
+  that source's own (`CRM_SNOWFLAKE_PASSWORD`), never in `murakumo.yaml`;
+- nothing comes from your shell's usual variables (`SNOWFLAKE_*`, `PGPASSWORD`), so a setting
+  for another account never leaks in.
+
+A wrong password says so, and the form keeps what you typed: fix it and sign in again. **Sign-in**
+on the source opens the form again later; a blank secret keeps the one already kept, and typing
+one replaces it. Each teammate signs in once on their own machine, since `.env` is never
+committed. Then **Browse tables** to tick the tables to import.
+
+BigQuery needs `murakumo[bigquery]` and Databricks `murakumo[databricks]`; PostgreSQL and
+Redshift both need `murakumo[postgres]`.
+
+### From the command line
+
 ```bash
 murakumo import database duckdb:///warehouse.duckdb --source erp
 murakumo import database postgresql://reader@db.internal:5432/erp --source erp --schema sales
@@ -60,7 +94,8 @@ whole connection string in an environment variable and pass `env:NAME`. If a URL
 password, it is removed before the connection is saved in `model/sources/`.
 
 Snowflake works the same way with `snowflake:///DATABASE`; see [snowflake.md](snowflake.md) for the
-key-pair setup. Databricks, BigQuery and the other warehouses follow in later milestones.
+key-pair setup. A source signed in from the canvas imports the same way from the command line:
+`murakumo import` reads its `from:` line and its variables from `.env`.
 
 ## Files
 
@@ -91,9 +126,35 @@ use a sample with plenty of rows and check the result.
 ```bash
 murakumo import protobuf protos/orders.proto --source events
 murakumo import protobuf protos/orders.proto --source events --message Order --message Refund
+murakumo import protobuf protos/ --source events      # every .proto file in the folder and below
 ```
 
-Each message type becomes a raw table, its fields columns:
+In the canvas, **New source → Protobuf (.proto)** does the same, from a file or folder in the
+project. Copy the .proto files into the project first (`protos/`, say): the tables keep their
+file's path, and fetching reads the messages with it.
+
+Each top-level message type becomes a raw table, its fields columns. A message that is only used
+as another's field type (a part of a message) is not a table of its own.
+
+A **versioned envelope** becomes a table per choice. That is a message with one `oneof` whose
+choices are messages:
+
+```protobuf
+message PaymentEvent {
+  optional string idempotency_key = 1;
+  oneof body {
+    OutboundPaymentCompletedEventV1 outbound_payment_completed_event_v1 = 2;
+    InboundPaymentCompletedEventV1 inbound_payment_completed_event_v1 = 3;
+  }
+  ...
+}
+```
+
+This gives `outbound_payment_completed_event_v1` and `inbound_payment_completed_event_v1`, each
+with that choice's fields as columns, after the fields outside the `oneof` (`idempotency_key`).
+Fetching keeps, for each table, only the messages of its choice.
+
+Imported tables load as `append`, since each fetch brings new messages. Field types:
 
 - integers and floats become numbers;
 - `google.protobuf.Timestamp` becomes a timestamp;

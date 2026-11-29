@@ -120,6 +120,38 @@ Only `name` is required. Attributes also accept `default`, `physical_types` (an 
 target, such as `{snowflake: VARCHAR(16)}`), `source_type`, `accepted_values` (a list of codes, or
 a mapping of code to label), `example`, `business_term` and `description`.
 
+### Unpacking a JSON column
+
+A raw table can keep a column of JSON as it came, and have its staging view read values out of
+it into columns of their own. Such a column has `from_json`, and the raw table does not store it:
+
+```yaml
+attributes:
+  - {name: json_data, type: json}
+  - name: loan_amount
+    type: decimal(18,2)
+    from_json: {column: json_data, path: [Loan Amount]}        # {"Loan Amount": 250000}
+  - name: customer_id
+    type: string
+    from_json: {column: json_data, path: [customer, id]}      # nested: {"customer": {"id": "C9"}}
+  - name: employment_status
+    type: string
+    from_json: {column: answers, path: [Employment Status], pairs: [name, value]}
+    # a list of name/value pairs: [{"name": "Employment Status", "value": "Employed"}, ...]
+```
+
+Unpacked columns are columns like any other from staging on: keys, relationships, tests and
+mappings use them. A value that is not of the column's type becomes null instead of failing the
+build. Each warehouse gets its own SQL (`json_extract_string`, `GET`, `jsonb_extract_path_text`,
+`JSON_VALUE`, `get_json_object`...). Picking from name/value pairs is not possible in a Redshift
+view; unpack those in an intermediate model there.
+
+In the canvas, click the JSON column, then **Unpack into columns…**: it reads a sample of the
+loaded table and lists every key (nested ones as `a.b`, or the names of name/value pairs) with a
+column name, a type that fits what it saw, how often it is filled and an example. Tick the ones
+you want. Keys can be typed in too, before anything is loaded. Renaming the JSON column carries
+over to the columns unpacked from it; it cannot be removed while they are there.
+
 ### Logical types
 
 `string`, `text`, `boolean`, `smallint`, `integer`, `bigint`, `float`, `double`,
@@ -334,6 +366,8 @@ something looks wrong). It exits with 1 on errors, or on warnings too with `--st
 | MK328 | warning | A `regex` rule on Synapse, which has no regular expressions |
 | MK329 | error | A `regex` rule's pattern is not a regular expression |
 | MK330 | warning | A `regex` rule's column has no `example` that matches: made-up data for `verify` cannot match a pattern |
+| MK333 | warning | A relationship is drawn the wrong way round: its join is on the key of the side it points from. **Reverse it** in Problems turns it round |
+| MK332 | error | A `from_json` column is not on a raw table, or its JSON column is missing, is itself unpacked, or is not JSON or text |
 | MK331 | warning | `quality.framework` names a tool Murakumo does not write rules for (it writes dbt_tests, great_expectations, soda) |
 | MK401 | error | An import would overwrite a table that belongs to another source or layer |
 | MK402 | error | A dictionary row has no table or column name, or the file has no rows |

@@ -167,7 +167,9 @@ def _report(result, files: dict[str, str]) -> None:
             colour = "yellow" if node.status == "warn" else "red"
             detail = f" ({node.failures} failing rows)" if node.failures else ""
             console.print(f"  [{colour}]{node.status}[/{colour}] {node.kind} {node.name}{detail}")
-            if node.message and node.status not in ("warn",):
+            if getattr(node, "explanation", None):
+                console.print(f"      {escape(node.explanation)}")
+            elif node.message and node.status not in ("warn",):
                 console.print(f"      {escape(node.message.strip().splitlines()[0][:300])}")
 
 
@@ -256,10 +258,27 @@ def verify_command(
     if result.rerun is not None:
         summary += ", incremental rebuild " + ("passed" if result.rerun else "failed")
     summary += f" on {result.warehouse}"
+    if not changed_since:  # the steps say whether the whole model last verified
+        from murakumo.next_steps import record_verify
+
+        failed = [n.name for n in result.nodes if n.kind == "test" and n.status not in ("pass", "success", "warn")]
+        record_verify(project.root, result.ok, passed, tests, failed, result.warehouse)
     if result.ok:
         console.print(f"[green]verified[/green]: {summary}.")
     else:
         console.print(f"[red]failed[/red]: {summary}.")
+        if passed < tests:
+            made_up = not files
+            console.print(
+                "  Everything built; the checks above found rows that break the model's rules. "
+                + (
+                    "These rows are made up to fit the model, so a failure means the model contradicts itself "
+                    "(most often a relationship drawn the wrong way round). "
+                    if made_up
+                    else ""
+                )
+                + "Fix it in the model (canvas: Problems), then verify again."
+            )
     if keep:
         console.print(f"dbt project kept in {keep}.")
     if result.location and (keep_tables or warehouse is Warehouse.DUCKDB):
@@ -474,6 +493,37 @@ def docs_command(
     console.print(f"Docs: {page}")
     if open_browser:
         webbrowser.open(page.as_uri())
+
+
+def next_command(
+    project_path: Path = ProjectOption,
+    environment: str | None = typer.Option(None, "--env", help="The environment to look at; yours by default."),
+    offline: bool = typer.Option(False, "--offline", help="Do not ask the warehouse what is loaded and built."),
+) -> None:
+    """What to do next: each step from a new project to one that runs on its own, checked against
+    this project, with the canvas action and the command for it."""
+    from murakumo import next_steps
+
+    project = open_project(project_path)
+    found = next_steps.steps(project, environment, live=not offline)
+    marks = {
+        "done": "[green]✓[/green]",
+        "next": "[bold yellow]→[/bold yellow]",
+        "todo": "[dim]○[/dim]",
+        "optional": "[dim]·[/dim]",
+    }
+    for number, step in enumerate(found, 1):
+        title = f"[bold]{escape(step.title)}[/bold]" if step.status == "next" else escape(step.title)
+        console.print(f"{marks[step.status]} {number}. {title}  [dim]{escape(step.detail)}[/dim]")
+        if step.status in ("next", "todo"):
+            for problem in step.problems[:5]:
+                console.print(f"     [yellow]![/yellow] {escape(problem)}")
+        if step.status == "next":
+            console.print(f"     {escape(step.why)}")
+            console.print(f"     canvas:   {escape(step.canvas)}")
+            console.print(f"     terminal: [bold]{escape(step.command)}[/bold]")
+    if all(s.status in ("done", "optional") for s in found):
+        console.print("[green]All set.[/green] It fetches, loads, builds and checks; schedule it to run on its own.")
 
 
 def guide_command(

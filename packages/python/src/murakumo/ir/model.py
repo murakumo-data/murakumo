@@ -213,6 +213,19 @@ def _shorthand_rule(value: Any) -> Any:
     return {"type": value} if isinstance(value, str) else value
 
 
+class FromJson(IRModel):
+    """A column unpacked from a JSON column of the same raw table, in its staging view. The raw
+    table keeps the JSON as it came; staging reads one value out of it.
+
+    ``path`` is the keys down to the value: ``[Loan Amount]``, or ``[customer, id]`` for nested
+    objects. For a list of name/value pairs (``[{"name": "Loan Amount", "value": 100}, ...]``),
+    ``pairs`` names the two fields, and ``path`` holds the one name to pick."""
+
+    column: Name
+    path: list[str] = Field(min_length=1)
+    pairs: list[str] | None = Field(default=None, min_length=2, max_length=2)  # [name field, value field]
+
+
 class Attribute(Node):
     """A column of an entity."""
 
@@ -230,6 +243,7 @@ class Attribute(Node):
     example: str | None = None
     business_term: str | None = None
     tests: list[QualityRule] = Field(default_factory=list)
+    from_json: FromJson | None = None  # unpacked in staging from a JSON column: not stored in raw
 
     @field_validator("type")
     @classmethod
@@ -399,6 +413,11 @@ class Entity(Node):
     def primary_key(self) -> list[Attribute]:
         return [a for a in self.attributes if a.key is KeyRole.PRIMARY]
 
+    @property
+    def stored_attributes(self) -> list[Attribute]:
+        """The columns the raw table itself holds: all but those staging unpacks from JSON."""
+        return [a for a in self.attributes if a.from_json is None]
+
 
 class JoinKey(IRModel):
     from_: Name = Field(alias="from")
@@ -465,6 +484,20 @@ class Exposure(Node):
     depends_on: list[Name] = Field(default_factory=list)  # the entities it reads
 
 
+def pointing(rel: Relationship) -> Relationship:
+    """``rel`` from its pointing side: one to many turned round to many to one; others as drawn."""
+    if rel.cardinality is not Cardinality.ONE_TO_MANY:
+        return rel
+    return rel.model_copy(
+        update={
+            "from_": rel.to,
+            "to": rel.from_,
+            "keys": [JoinKey.model_validate({"from": k.to, "to": k.from_}) for k in rel.keys],
+            "cardinality": Cardinality.MANY_TO_ONE,
+        }
+    )
+
+
 class Model(IRModel):
     """The whole logical model of a project."""
 
@@ -477,6 +510,14 @@ class Model(IRModel):
     def entity(self, name: str) -> Entity | None:
         lowered = name.lower()
         return next((e for e in self.entities if e.name.lower() == lowered), None)
+
+    @property
+    def pointing(self) -> list[Relationship]:
+        """The relationships, each drawn from the side that points (holds the other's key) to the
+        side pointed at: a one-to-many one is turned round to many-to-one. What checks, foreign
+        keys and made-up rows are written from, so that the way a relationship is drawn does not
+        change what it means."""
+        return [pointing(r) for r in self.relationships]
 
     def source(self, name: str) -> SourceSystem | None:
         lowered = name.lower()

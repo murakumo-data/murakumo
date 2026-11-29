@@ -118,6 +118,15 @@ export function EntityNode({ data, selected }: NodeProps<EntityNodeType>) {
                       ƒ
                     </span>
                   )}
+                  {column.from_json && (
+                    <span
+                      className="entity__calc"
+                      title={`Unpacked in staging from ${column.from_json.column}: ${column.from_json.path.join(' › ')}`}
+                      aria-label={`unpacked from ${column.from_json.column}`}
+                    >
+                      {'{}'}
+                    </span>
+                  )}
                 </span>
                 <span className="entity__type">
                   {issue && <span className={`entity__issue entity__issue--${issue.level}`} aria-label={issue.text} />}

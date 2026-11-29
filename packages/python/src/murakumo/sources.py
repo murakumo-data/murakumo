@@ -32,6 +32,7 @@ KINDS = {
     "excel": "excel",
     "file": "file",  # a Parquet, CSV or JSON data file
     "openapi": "openapi",
+    "protobuf": "protobuf",  # a .proto file, or a folder of them
 }
 _ENV_NAME = re.compile(r"^[A-Z_][A-Z0-9_]*$")
 
@@ -52,12 +53,15 @@ def _declaration(project: Project, name: str) -> SourceDeclaration | None:
 
 
 def kind_of(declaration: SourceDeclaration | None) -> str | None:
-    """csv, excel, file, openapi, database or snowflake, from the ``from:`` line."""
+    """csv, excel, file, openapi, protobuf, database or snowflake, from the ``from:`` line."""
     if declaration is None or not declaration.from_:
         return None
     scheme, _, target = declaration.from_.partition(":")
     if scheme == "introspect":
-        return "snowflake" if target.startswith("snowflake:") else "database"
+        from murakumo import signin
+
+        kind = signin.kind_of_url(target)
+        return kind.name if kind is not None else "database"
     return scheme
 
 
@@ -113,6 +117,8 @@ def from_line(kind: str, location: str) -> str:
         return f"introspect:snowflake:///{database}" if database else "introspect:snowflake://"
     if not location:
         raise SourceError("give the path or URL to read from")
+    if "://" in location and kind == "protobuf":
+        raise SourceError(".proto files are read from the project: copy them into it, such as protos/")
     if "://" in location and kind in ("csv", "excel"):
         raise SourceError("data dictionaries are read from a file in the project, not a URL")
     return f"{KINDS[kind]}:{location}"
@@ -134,16 +140,103 @@ def add_source(project: Project, name: str, kind: str, location: str) -> SourceD
     return declaration
 
 
-def remove_source(project: Project, name: str) -> str:
-    """Remove a source no table uses: its entry in murakumo.yaml and its model file."""
+def set_from(project: Project, name: str, line: str) -> SourceDeclaration:
+    """Point a source at a new ``from:`` line, declaring it if need be (keeping its connection)."""
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+        raise SourceError(f"{name!r} is not a valid name: use letters, digits and underscores")
+    existing = _declaration(project, name)
+    if existing is None and project.model.source(name):
+        raise SourceError(f"source {name!r} already exists and is not read from a database")
+    entries = [s.model_dump(by_alias=True, exclude_defaults=True) for s in project.manifest.sources]
+    if existing is None:
+        entries.append({"name": name, "from": line})
+    else:
+        for entry, declared in zip(entries, project.manifest.sources, strict=True):
+            if declared is existing:
+                entry["from"] = line
+    try:
+        project.manifest = write_section(project.root, ("sources",), entries)
+    except ManifestEditError as exc:
+        raise SourceError(str(exc)) from None
+    return _declaration(project, name)  # type: ignore[return-value]
+
+
+def _secret_names(value: Any) -> set[str]:
+    """Every variable a connection or from: line names (``*_env``), wherever it is nested."""
+    found: set[str] = set()
+    if isinstance(value, dict):
+        for key, inner in value.items():
+            if key.endswith("_env") and isinstance(inner, str):
+                found.add(inner)
+            elif key == "env" and isinstance(inner, str):
+                found.add(inner)
+            else:
+                found |= _secret_names(inner)
+    elif isinstance(value, list):
+        for inner in value:
+            found |= _secret_names(inner)
+    return found
+
+
+def source_usage(project: Project, name: str) -> dict[str, Any]:
+    """What removing a source takes with it: its tables, the relationships that use them, the
+    models built from them (which stop it), and the secrets it keeps in .env."""
+    from urllib.parse import parse_qs, urlsplit
+
+    from murakumo import secret_file
+
     declaration = _declaration(project, name)
     system = project.model.source(name)
     if declaration is None and system is None:
         raise SourceError(f"source {name!r} does not exist")
-    used = [e.name for e in project.model.entities if (e.source or "").lower() == name.lower()]
-    if used:
-        names = ", ".join(used[:5]) + (" and more" if len(used) > 5 else "")
-        raise SourceError(f"source {name} still has tables ({names}); remove them first")
+    tables = [e for e in project.model.entities if (e.source or "").lower() == name.lower()]
+    lowered = {e.name.lower() for e in tables}
+    relationships = [r for r in project.model.relationships if lowered & {r.from_.lower(), r.to.lower()}]
+    used_by = sorted(
+        {
+            f"{other.name}.{m.target}"
+            for other in project.model.entities
+            if other.name.lower() not in lowered
+            for m in other.mappings
+            if any(src.split(".")[0].lower() in lowered for src in m.sources)
+        }
+    )
+    names: set[str] = set()
+    if declaration is not None:
+        if declaration.connection is not None:
+            names |= _secret_names(declaration.connection.model_dump(exclude_none=True))
+        if declaration.from_ and "?" in declaration.from_:
+            query = parse_qs(urlsplit(declaration.from_.split(":", 1)[1]).query)
+            names |= {v[0] for k, v in query.items() if k.endswith("_env")}
+        if declaration.from_ and declaration.from_.startswith("introspect:env:"):
+            names.add(declaration.from_.removeprefix("introspect:env:"))
+    stored = secret_file.read(project.root)
+    return {
+        "name": declaration.name if declaration else system.name,  # type: ignore[union-attr]
+        "tables": [e.name for e in tables],
+        "relationships": len(relationships),
+        "used_by": used_by,
+        "secrets": sorted(n for n in names if n in stored),
+    }
+
+
+def remove_source(project: Project, name: str, with_tables: bool = False) -> str:
+    """Remove a source: its entry in murakumo.yaml and its model file, and, ``with_tables``, its
+    raw tables and the relationships that use them. Refused while later models are built from them."""
+    usage = source_usage(project, name)
+    declaration = _declaration(project, name)
+    system = project.model.source(name)
+    if usage["tables"] and not with_tables:
+        names = ", ".join(usage["tables"][:5]) + (" and more" if len(usage["tables"]) > 5 else "")
+        raise SourceError(f"source {name} still has tables ({names}); remove them too, or remove them first")
+    if usage["used_by"]:
+        listed = ", ".join(usage["used_by"][:6]) + (" and more" if len(usage["used_by"]) > 6 else "")
+        raise SourceError(f"{listed} are made from {name}'s tables: change those first")
+    if with_tables:
+        from murakumo.edit import remove_entity
+
+        for table in usage["tables"]:
+            remove_entity(project, table)
     if declaration is not None:
         entries = [
             s.model_dump(by_alias=True, exclude_defaults=True) for s in project.manifest.sources if s is not declaration
@@ -154,7 +247,7 @@ def remove_source(project: Project, name: str) -> str:
             raise SourceError(str(exc)) from None
     if system is not None:
         project.model.sources.remove(system)  # saving with prune removes its file
-    return declaration.name if declaration else system.name
+    return usage["name"]
 
 
 def _introspect_url(project: Project, name: str) -> str:

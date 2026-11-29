@@ -100,7 +100,7 @@ class DDL:
                 string = self.target.physical_name("string")
                 columns = [
                     (a.name, string if text else self.target.physical(a.logical_type), True, a.description)
-                    for a in entity.attributes
+                    for a in entity.stored_attributes
                 ]
                 columns += [
                     (name, self.target.physical(parse_type(logical)), True, "Written by ingestion.")
@@ -140,7 +140,7 @@ class DDL:
                 keys = [*keys, "valid_from"]
             if keys and self.warehouse is not Warehouse.DUCKDB:
                 constraints.append(f"PRIMARY KEY ({', '.join(self.q(k) for k in keys)}){suffix}")
-            for rel in self.plan.project.model.relationships:
+            for rel in self.plan.project.model.pointing:
                 parent = by_name.get(rel.to.lower())
                 if rel.from_.lower() != entity.name.lower() or parent is None or self.warehouse is Warehouse.DUCKDB:
                     continue

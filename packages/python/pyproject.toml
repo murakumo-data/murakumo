@@ -44,6 +44,10 @@ verify = ["dbt-duckdb>=1.9"]
 snowflake = ["snowflake-connector-python>=3.12"]
 # Fetch Kafka sources with `murakumo ingest` (the consumer streaming engine).
 kafka = ["kafka-python>=2.0"]
+# Decode protobuf messages, from files or Kafka topics.
+protobuf = ["protobuf>=5.27", "grpcio-tools>=1.64"]
+# Read Amazon MSK with IAM sign-in: Kafka, protobuf, and the AWS token signer.
+msk = ["kafka-python>=2.0", "protobuf>=5.27", "grpcio-tools>=1.64", "aws-msk-iam-sasl-signer-python>=1.0"]
 # `murakumo ai`: suggestions from a language model, with your own key. Off until a project enables it.
 ai = ["anthropic>=0.70"]
 # `murakumo ingest` with `stack.extract: dlt`: dlt fetches the sources and loads the raw tables.
@@ -73,10 +77,12 @@ dev = [
     "dlt[duckdb]>=1.4",
     "duckdb>=1.1",
     "fastapi>=0.115",
+    "grpcio-tools>=1.64",  # compiles .proto files in the protobuf extract tests
     "httpx>=0.27",
     "jsonschema>=4.20",  # validates the data contracts against the ODCS JSON Schema
     "pandas>=2.0",
     "polars>=1.0",
+    "protobuf>=5.27",
     "psycopg[binary]>=3.2",
     "pyarrow>=15",
     "pytest>=8.3",

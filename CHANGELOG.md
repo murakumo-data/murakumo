@@ -1,5 +1,60 @@
 # Changelog
 
+## Unreleased
+
+**Added**
+
+- **What to do next.** A **Steps** panel, first on the canvas rail, and `murakumo next` list each
+  step from a new project to one that runs on its own (add a source, its tables, how it is fetched,
+  fetch and load, keys and relationships, verify, build, schedule), each checked against the
+  project as it is, with what to click, the command, and a button for the next one.
+- **Remove a source** from the canvas with its tables, their relationships and, if you like, its
+  sign-in in `.env`, as one change that undo brings back; `murakumo source remove NAME --tables`.
+- **A relationship drawn the wrong way round is named** (MK333): "contacts → parties is the wrong
+  way round: contactid is the key of contacts…", with **Reverse it** in Problems.
+- **Failed checks say what they mean**, in verify and build: "191 rows of contacts have a
+  contactid that no parties row has…", with what to do about it.
+
+- **Protobuf envelopes become a table per version.** A message that is only a `oneof` of other
+  messages (`AccountDocument { oneof body { AccountDocumentV1 ... } }`) now imports as a table per
+  choice, with that message's fields as real columns, after the fields the envelope shares (an
+  idempotency key, a timestamp). Fetching keeps each table's own messages. Messages used only as
+  another's field type are no longer tables of their own.
+- **A folder of .proto files** imports in one go: `murakumo import protobuf protos/ --source
+  events`, or **New source → Protobuf (.proto)** in the canvas, or `from: protobuf:protos`.
+- **Protobuf on Kafka.** A topic whose table came from a .proto file is decoded with it, with a
+  Confluent or AWS Glue Schema Registry header taken off when there is one.
+- **Amazon MSK with IAM**: `sasl_mechanism: AWS_MSK_IAM` and `region` sign in with the AWS
+  credentials Murakumo runs with. New extras: `murakumo[protobuf]` and `murakumo[msk]`.
+
+- **Sign in to a database from the canvas**, as in any client for it: Snowflake (password, key
+  pair or SSO), PostgreSQL, Amazon Redshift, Google BigQuery and Databricks. The account, host and
+  database go in `murakumo.yaml`; your user, password, key or token go in the project's `.env`
+  under the source's own names, and nothing is read from `SNOWFLAKE_*` or other shell variables.
+  A wrong password is fixed by typing it again. Importing tables now works from Redshift,
+  BigQuery and Databricks too (columns, keys and descriptions).
+- **AWS sign-in for S3 folders and Amazon MSK**, the same way: a profile (SSO too), access keys,
+  or the machine's own sign-in, with a region and a role to assume. Kept per source in `.env`,
+  checked against AWS (and the S3 folder) before it is saved. Protobuf sources now read their
+  files from S3 too.
+- **Unpack a JSON column into columns, in staging.** **Unpack into columns…** on a raw table's
+  JSON column reads the keys from the loaded data (an object's keys, nested ones too, or the
+  names in a list of name/value pairs), with a type for each. The chosen ones become real columns
+  of the staging view, usable as keys and in relationships; the raw table keeps the JSON.
+
+**Fixed**
+
+- **One-to-many relationships were checked from the wrong side**: `customers → loans (one to
+  many)` was tested as "every customer has a loan". Checks, foreign keys, made-up rows, the
+  semantic layer and Data Vault now always read a relationship from the side that holds the key.
+- **Columns picked from a sample were marked never empty** whenever the sample had a value in
+  every row, so real data failed `not_null` checks. Only keys, or columns you mark, are now.
+
+**Changed**
+
+- Tables imported from .proto files load as `append`, and keep their .proto file's path from the
+  project, so each protobuf message (or Kafka topic) can use its own file.
+
 ## 1.3.6 (2026-11-29)
 
 **Added**

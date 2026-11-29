@@ -179,6 +179,9 @@ def remove_column(project: Project, entity_name: str, name: str) -> Attribute:
     column = entity.attribute(name)
     if column is None:
         raise EditError(f"{entity.name} has no column {name!r}")
+    unpacked = [a.name for a in entity.attributes if a.from_json and a.from_json.column.lower() == column.name.lower()]
+    if unpacked:
+        raise EditError(f"{', '.join(unpacked)} are unpacked from {column.name}: remove them first")
     entity.attributes = [a for a in entity.attributes if a is not column]
     if entity.watermark == column.name:  # what said when a row changed is gone: new rows are by load time
         entity.watermark = None
@@ -278,6 +281,27 @@ def update_relationship(project: Project, id: UUID | str, changes: dict[str, Any
     relationships = project.model.relationships
     relationships[relationships.index(relationship)] = updated
     return updated
+
+
+def reverse_relationship(project: Project, id: UUID | str) -> Relationship:
+    """Draw a relationship the other way round: its sides and keys swapped. When the side it now
+    points at is joined on its own key, it becomes many to one (each row points at one row there);
+    otherwise one to many and many to one swap, and the rest stay as they are."""
+    rel = _relationship(project, id)
+    rel.from_, rel.to = rel.to, rel.from_
+    rel.keys = [JoinKey.model_validate({"from": k.to, "to": k.from_}) for k in rel.keys]
+    target = project.model.entity(rel.to)
+    keyed = {
+        a.name.lower() for a in (target.attributes if target else []) if a.key in (KeyRole.PRIMARY, KeyRole.NATURAL)
+    }
+    if keyed and keyed <= {k.to.lower() for k in rel.keys}:
+        rel.cardinality = Cardinality.MANY_TO_ONE
+    else:
+        rel.cardinality = {
+            Cardinality.ONE_TO_MANY: Cardinality.MANY_TO_ONE,
+            Cardinality.MANY_TO_ONE: Cardinality.ONE_TO_MANY,
+        }.get(rel.cardinality, rel.cardinality)
+    return rel
 
 
 def remove_relationship(project: Project, id: UUID | str) -> Relationship:
@@ -449,6 +473,9 @@ def rename_column(project: Project, entity_name: str, name: str, new_name: str) 
         raise EditError(f"{entity.name} already has a column {new_name!r}")
     old = column.name
     column.name = new_name
+    for other in entity.attributes:  # columns unpacked from it read it by its new name
+        if other.from_json and other.from_json.column.lower() == old.lower():
+            other.from_json.column = new_name
 
     entity.grain = _rename_list(entity.grain, old, new_name)
     entity.cluster_by = _rename_list(entity.cluster_by, old, new_name)

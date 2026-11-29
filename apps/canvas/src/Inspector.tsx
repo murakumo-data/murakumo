@@ -9,6 +9,7 @@ import { DiagramChips } from './Diagrams'
 import { ColumnValues, DataTab, RelatedColumns } from './Explore'
 import { primaryKey } from './column-rank'
 import { ColumnSearch } from './ColumnSearch'
+import { UnpackDialog } from './Unpack'
 import { SuggestedRelationships } from './SuggestedRelationships'
 import { KIND_WORDS, LAYER_WORDS, useMode } from './mode'
 import { LabelSelect } from './Labels'
@@ -143,6 +144,7 @@ function ColumnDetails(props: {
 }) {
   const { state, entity, column, run, diagnostics, lineageOf, onLineage, onClose } = props
   const disabled = !state.editable
+  const [unpacking, setUnpacking] = useState(false)
   const saveColumn = (changes: Record<string, unknown>) => careful(run, () => api.updateColumn(entity.id, column.id, changes))
   const lower = column.name.toLowerCase()
   const mapping = entity.mappings.find((m) => m.target.toLowerCase() === lower)
@@ -162,8 +164,13 @@ function ColumnDetails(props: {
   const key = column.key ? `${column.key} key` : null
   const rules = (column.tests ?? []).map((rule) => rule.type.replace(/_/g, ' '))
   const showing = lineageOf?.entity === entity.name && lineageOf.column === column.name
+  const unpackable =
+    entity.layer === 'raw' && !column.from_json && /^(json|struct|array|string|varchar|text)/i.test(column.type)
   return (
     <section className="column-details" aria-label={`Column ${column.name}`}>
+      {unpacking && (
+        <UnpackDialog entity={entity.name} column={column.name} types={state.choices.types} run={run} onClose={() => setUnpacking(false)} />
+      )}
       <div className="column-details__head">
         <code className="panel__title">{column.name}</code>
         <span className="muted small">in {entity.name}</span>
@@ -179,6 +186,18 @@ function ColumnDetails(props: {
         </dd>
         <dt>Key</dt>
         <dd>{key ?? <span className="muted">none</span>}</dd>
+        {column.from_json && (
+          <>
+            <dt>Unpacked from</dt>
+            <dd>
+              <code>{column.from_json.column}</code> › <code>{column.from_json.path.join(' › ')}</code>
+              <span className="muted small">
+                {' '}
+                {column.from_json.pairs ? 'by name, in a list of pairs; ' : ''}in the staging view, not stored in raw
+              </span>
+            </dd>
+          </>
+        )}
         <dt>Empty</dt>
         <dd>{column.nullable ? 'allowed' : 'never (not null)'}</dd>
         {(column.pii || column.classification) && (
@@ -263,6 +282,11 @@ function ColumnDetails(props: {
       >
         ⇄ {showing ? 'Hide its lineage' : 'Show its lineage on the canvas'}
       </button>
+      {unpackable && !disabled && (
+        <button className="button button--small" onClick={() => setUnpacking(true)} title="Read its values into columns of their own, in staging">
+          Unpack into columns…
+        </button>
+      )}
       <div className="column-details__values">
         <span className="column-details__label">What it holds</span>
         <ColumnValues key={`${entity.name}.${column.name}`} entity={entity.name} column={column.name} />

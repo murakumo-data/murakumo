@@ -177,11 +177,11 @@ def shape(entity: Any, entity_set: str, logical_name: str | None = None) -> None
     no id to merge by, added to."""
     from murakumo.ir.model import KeyRole, LoadPattern
 
-    names = [a.name for a in entity.attributes]
+    names = [a.name for a in entity.stored_attributes]
     if WATERMARK in names and not entity.watermark:
         entity.watermark = WATERMARK
     key = primary_id(names, entity_set, logical_name)
-    for attribute in entity.attributes:
+    for attribute in entity.stored_attributes:
         if attribute.name == key:
             attribute.key = KeyRole.PRIMARY
             attribute.nullable = False

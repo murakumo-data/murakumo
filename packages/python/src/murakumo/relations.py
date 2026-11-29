@@ -535,7 +535,7 @@ def find(project: Project, value: str, environment: str | None = None, ids_only:
     for entity in _searched(project):
         if entity.layer.value == "raw" and entity.name not in loaded:
             continue
-        for attribute in entity.attributes:
+        for attribute in entity.stored_attributes if entity.layer.value == "raw" else entity.attributes:
             family = _family(attribute.type)
             if family not in ("text", "number") or (family == "number" and not numeric):
                 continue

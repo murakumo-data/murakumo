@@ -324,7 +324,7 @@ class CalculatedColumn(BaseModel):
 
 class NewSource(BaseModel):
     name: str
-    kind: str  # database, snowflake, csv, excel, file or openapi
+    kind: str  # database, snowflake, csv, excel, file, openapi or protobuf
     location: str = ""  # an environment variable's name for a database; a path or URL otherwise
 
 
@@ -372,6 +372,28 @@ class DynamicsBody(BaseModel):
     tenant: str = Field(min_length=1, max_length=200)
     client_id: str | None = Field(default=None, max_length=500)
     client_secret: str | None = Field(default=None, max_length=5000)
+    why: str | None = Field(default=None, max_length=2000)
+
+
+class UnpackKey(BaseModel):
+    path: list[str] = Field(min_length=1, max_length=10)
+    name: str | None = Field(default=None, max_length=200)
+    type: str = Field(default="string", max_length=100)
+
+
+class UnpackBody(BaseModel):
+    """Columns to read out of a JSON column in staging; ``pairs`` for a list of name/value pairs."""
+
+    keys: list[UnpackKey] = Field(min_length=1, max_length=500)
+    pairs: list[str] | None = Field(default=None, min_length=2, max_length=2)
+
+
+class SignInBody(BaseModel):
+    """A source signed in to a database from the canvas: the kind, and what its form asks for.
+    Secrets only when they change: a blank one keeps what is kept."""
+
+    kind: str = Field(min_length=1, max_length=40)
+    values: dict[str, str] = Field(default_factory=dict)
     why: str | None = Field(default=None, max_length=2000)
 
 
@@ -466,7 +488,25 @@ def _diagnostic(d: Diagnostic, project: Project | None, root: Path) -> dict[str,
         "where": d.where,
         "entity_id": entity_id,
         "column_id": _column_of(d, project, entity_id),
+        "relationship_id": _relationship_of(d, project),
+        "fix": "reverse" if d.code == "MK333" else None,  # one click puts it right
     }
+
+
+_RELATIONSHIP_WHERE = re.compile(r"^relationships\[([^\]]+)\]")
+
+
+def _relationship_of(d: Diagnostic, project: Project | None) -> str | None:
+    """The relationship a problem is about, from ``relationships[name or index]``."""
+    match = _RELATIONSHIP_WHERE.match(d.where or "")
+    if project is None or match is None:
+        return None
+    named = match.group(1)
+    rels = project.model.relationships
+    found = next((r for r in rels if r.name == named), None)
+    if found is None and named.isdigit() and int(named) < len(rels):
+        found = rels[int(named)]
+    return str(found.id) if found else None
 
 
 _COLUMN_WHERE = re.compile(r"^(?:attributes|mappings)\[([^\]]+)\]")
@@ -953,6 +993,32 @@ def create_app(root: Path, static: Path | None = None) -> FastAPI:
 
         return change(action, rev)
 
+    @app.get("/api/entities/{entity}/columns/{column}/json")
+    def get_json_keys(entity: str, column: str, environment: str | None = None) -> dict[str, Any]:
+        """What a JSON column holds, from a sample of the loaded table: its keys (or the names of
+        its name/value pairs), with a column name, a type and examples for each."""
+        from murakumo import unpack
+
+        try:
+            return unpack.keys(loaded(), entity, column, environment)
+        except unpack.UnpackError as exc:
+            raise HTTPException(400, {"message": str(exc)}) from None
+
+    @app.post("/api/entities/{entity}/columns/{column}/unpack")
+    def post_unpack(entity: str, column: str, body: UnpackBody, rev: Revision = None) -> dict[str, Any]:
+        """Add columns read out of a JSON column in staging, as one change."""
+        from murakumo import unpack
+
+        added: list[str] = []
+
+        def action(project: Project) -> None:
+            try:
+                added.extend(unpack.add(project, entity, column, [k.model_dump() for k in body.keys], body.pairs))
+            except (unpack.UnpackError, ValueError) as exc:
+                raise edit.EditError(str(exc)) from None
+
+        return {**change(action, rev), "added": added}
+
     @app.get("/api/relationships/suggested")
     def get_suggested_relationships(entity: str | None = None, environment: str | None = None) -> dict[str, Any]:
         """Relationships the model does not have yet, from the source's own definitions (Dynamics)
@@ -972,6 +1038,11 @@ def create_app(root: Path, static: Path | None = None) -> FastAPI:
     @app.patch("/api/relationships/{relationship_id}")
     def update_relationship(relationship_id: UUID, body: Changes, rev: Revision = None) -> dict[str, Any]:
         return change(lambda p: edit.update_relationship(p, relationship_id, body), rev, previewable=True)
+
+    @app.post("/api/relationships/{relationship_id}/reverse")
+    def reverse_relationship(relationship_id: UUID, rev: Revision = None) -> dict[str, Any]:
+        """Draw it the other way round (many to one when it now points at a key)."""
+        return change(lambda p: edit.reverse_relationship(p, relationship_id), rev)
 
     @app.delete("/api/relationships/{relationship_id}")
     def remove_relationship(relationship_id: UUID, rev: Revision = None) -> dict[str, Any]:
@@ -1199,6 +1270,11 @@ def create_app(root: Path, static: Path | None = None) -> FastAPI:
         """Say how a source's data is fetched (`murakumo source connect`), or stop fetching it."""
         from murakumo.manifest import SourceDeclaration
 
+        existing = current_connection(name) or {}
+        if body.connection is not None and "aws" not in body.connection and existing.get("aws"):
+            # The AWS sign-in is set on its own: saving the rest of the form keeps it.
+            if existing.get("kind") == body.connection.get("kind"):
+                body.connection = {**body.connection, "aws": existing["aws"]}
         if body.connection is not None:
             try:
                 SourceDeclaration.model_validate({"name": name, "connection": body.connection})
@@ -1347,6 +1423,120 @@ def create_app(root: Path, static: Path | None = None) -> FastAPI:
             except (ValueError, stack_module.StackError) as exc:
                 raise HTTPException(400, {"message": " ".join(str(exc).split())[:300]}) from None
         return {**state(root), "tables": tables, "fetching": [e["table"] for e in fresh["endpoints"]]}
+
+    def introspected(name: str) -> str | None:
+        declaration = next((d for d in loaded().manifest.sources if d.name.lower() == name.lower()), None)
+        line = (declaration.from_ or "") if declaration else ""
+        return line.removeprefix("introspect:") if line.startswith("introspect:") else None
+
+    @app.get("/api/sources/{name}/aws")
+    def get_aws(name: str) -> dict[str, Any]:
+        """How a source signs in to AWS: the form, your profile or key id, and whether its secrets
+        are kept (never their values)."""
+        from murakumo import signin
+
+        connection = current_connection(name) or {}
+        return signin.aws_form(root, name, connection.get("aws"))
+
+    @app.post("/api/sources/{name}/aws")
+    def post_aws(name: str, body: SignInBody) -> dict[str, Any]:
+        """Keep your profile or keys in .env, sign in to AWS to check them (and that the source's
+        S3 folder can be read), then save the sign-in on the source's connection."""
+        from murakumo import extract, secret_file, signin
+
+        connection = current_connection(name)
+        if connection is None or connection.get("kind") not in ("files", "protobuf", "kafka"):
+            raise HTTPException(400, {"message": "give the source a files, protobuf or Kafka connection first"})
+        try:
+            section, keep = signin.aws_build(name, body.values)
+        except signin.SignInError as exc:
+            raise HTTPException(400, {"message": str(exc)}) from None
+        with lock:
+            try:
+                for variable, value in keep.items():
+                    secret_file.save(root, variable, value)
+            except secret_file.SecretError as exc:
+                raise HTTPException(400, {"message": str(exc)}) from None
+        trying = {**connection, "aws": section}
+        try:
+            session = extract.aws_session(trying)
+            who = session.client("sts").get_caller_identity()["Arn"]
+        except extract.ExtractError as exc:
+            raise HTTPException(400, {"message": str(exc)}) from None
+        except Exception as exc:  # noqa: BLE001 - botocore errors: expired SSO, bad keys...
+            raise HTTPException(400, {"message": sources_module._safe(f"cannot sign in to AWS: {exc}")}) from None
+        signed: dict[str, Any] = {"user": who, "database": "AWS", "schemas": []}
+        location = str(connection.get("location") or "")
+        if location.startswith("s3://"):
+            bucket, _, prefix = location.removeprefix("s3://").partition("/")
+            try:
+                listed = session.client("s3").list_objects_v2(Bucket=bucket, Prefix=prefix.rstrip("/"), MaxKeys=5)
+            except Exception as exc:  # noqa: BLE001
+                raise HTTPException(
+                    400, {"message": sources_module._safe(f"signed in as {who}, but cannot read {location}: {exc}")}
+                ) from None
+            signed = {**signed, "database": location, "schemas": [o["Key"] for o in listed.get("Contents", [])]}
+        with lock:
+            try:
+                save_connection(name, trying, body.why or "Signed in to AWS")
+            except (ValueError, stack_module.StackError) as exc:
+                raise HTTPException(400, {"message": " ".join(str(exc).split())[:300]}) from None
+        return {**state(root), "signed_in": signed}
+
+    @app.get("/api/signin/kinds")
+    def signin_kinds() -> dict[str, Any]:
+        """The databases a source can sign in to, and what each one asks for."""
+        from murakumo import signin
+
+        return {"kinds": [{"name": k.name, "label": k.label, "help": k.help} for k in signin.KINDS.values()]}
+
+    @app.get("/api/sources/{name}/signin")
+    def get_signin(name: str, kind: str | None = None) -> dict[str, Any]:
+        """A source's sign-in form: its fields, what is set (your user, not your secrets), and
+        whether each secret is kept."""
+        from murakumo import signin
+
+        url = introspected(name)
+        found = signin.kind_of_url(url or "")
+        chosen = kind or (found.name if found else None)
+        if chosen not in signin.KINDS:
+            raise HTTPException(400, {"message": f"say which kind: one of {', '.join(signin.KINDS)}"})
+        return signin.form(root, name, url, chosen)
+
+    @app.post("/api/sources/{name}/signin")
+    def post_signin(name: str, body: SignInBody, rev: Revision = None) -> dict[str, Any]:
+        """Keep your user and secrets in .env, sign in to check them, then point the source at the
+        database. Typing a value again replaces it, so a wrong password is fixed the same way."""
+        from murakumo import secret_file, signin
+        from murakumo.importers.database import SourceUnavailable, check
+
+        try:
+            url, keep = signin.build(name, body.kind, body.values)
+        except signin.SignInError as exc:
+            raise HTTPException(400, {"message": str(exc)}) from None
+        with lock:
+            try:
+                for variable, value in keep.items():
+                    secret_file.save(root, variable, value)
+            except secret_file.SecretError as exc:
+                raise HTTPException(400, {"message": str(exc)}) from None
+        try:
+            signed = check(url)
+        except SourceUnavailable as exc:
+            raise HTTPException(400, {"message": sources_module._safe(str(exc)) or str(exc)}) from None
+        except Exception as exc:  # noqa: BLE001 - driver errors vary; never with secrets in them
+            raise HTTPException(400, {"message": sources_module._safe(f"cannot sign in: {exc}")}) from None
+        line = f"introspect:{url}"
+
+        def action(project: Project) -> None:
+            try:
+                sources_module.set_from(project, name, line)
+            except sources_module.SourceError as exc:
+                raise edit.EditError(str(exc)) from None
+
+        current = introspected(name)
+        result = state(root) if current == url else change(action, rev)
+        return {**result, "signed_in": signed}
 
     @app.post("/api/sources/{name}/dynamics/tables")
     def dynamics_tables(name: str, body: DynamicsTables) -> dict[str, Any]:
@@ -2182,17 +2372,41 @@ def create_app(root: Path, static: Path | None = None) -> FastAPI:
 
         return change(action, rev)
 
+    @app.get("/api/next")
+    def get_next(environment: str | None = None) -> dict[str, Any]:
+        """The steps from here to a running platform, each checked against the project as it is."""
+        from murakumo import next_steps
+
+        found = next_steps.steps(loaded(), environment)
+        return {"steps": next_steps.as_dicts(found)}
+
+    @app.get("/api/sources/{name}/usage")
+    def source_usage(name: str) -> dict[str, Any]:
+        """What removing a source would take with it, to show before it is removed."""
+        try:
+            return sources_module.source_usage(loaded(), name)
+        except sources_module.SourceError as exc:
+            raise HTTPException(400, {"message": str(exc)}) from None
+
     @app.delete("/api/sources/{name}")
-    def remove_source(name: str, rev: Revision = None) -> dict[str, Any]:
-        """Remove a source no table uses."""
+    def remove_source(name: str, tables: bool = False, secrets: bool = False, rev: Revision = None) -> dict[str, Any]:
+        """Remove a source; with ``tables``, its raw tables and their relationships too (one change,
+        one undo); with ``secrets``, the variables it kept in .env."""
+        from murakumo import secret_file
+
+        forget = sources_module.source_usage(loaded(), name)["secrets"] if secrets else []
 
         def action(project: Project) -> None:
             try:
-                sources_module.remove_source(project, name)
+                sources_module.remove_source(project, name, with_tables=tables)
             except sources_module.SourceError as exc:
                 raise edit.EditError(str(exc)) from None
 
-        return change(action, rev, prune=True)
+        result = change(action, rev, prune=True)
+        with lock:
+            for variable in forget:
+                secret_file.remove(root, variable)
+        return result
 
     @app.get("/api/sources/{name}/browse")
     def browse_source(name: str) -> dict[str, Any]:

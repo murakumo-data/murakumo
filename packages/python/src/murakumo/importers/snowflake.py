@@ -11,6 +11,11 @@ out comes from the environment, the same variables the generated ``profiles.yml`
 (three slashes) takes the account from the environment and names only the database. Secrets never appear in the
 connection string, so nothing secret can reach the model.
 
+A source signed in from the canvas names its own variables instead, kept in the project's ``.env``,
+and reads nothing from ``SNOWFLAKE_*``, so a shell's settings for another account never leak in::
+
+    snowflake://ACCOUNT/DATABASE?warehouse=W&auth=password&user_env=CRM_SNOWFLAKE_USER&password_env=...
+
 Snowflake stores unquoted names in upper case. Names that are entirely upper case come back
 lower case (``C_CUSTKEY`` becomes ``c_custkey``), which Snowflake folds back to the same column.
 Names with any lower-case letter were created quoted and keep their exact spelling.
@@ -30,8 +35,40 @@ class SnowflakeUnavailable(Exception):
     pass
 
 
+def _own(url: str) -> dict[str, Any]:
+    """Settings for a source signed in from the canvas (see ``murakumo.signin``): nothing from
+    SNOWFLAKE_*."""
+    from murakumo import signin
+
+    try:
+        v = signin.values(url)
+    except signin.SignInError as exc:
+        raise SnowflakeUnavailable(str(exc)) from None
+    values: dict[str, Any] = {
+        "account": v.get("account"),
+        "user": v.get("user"),
+        "database": v.get("database"),
+        "warehouse": v.get("warehouse"),
+        "role": v.get("role"),
+    }
+    if v.get("auth") == "key_pair":
+        values["authenticator"] = "SNOWFLAKE_JWT"
+        values["private_key_file"] = os.path.expanduser(v["private_key_path"])
+        if v.get("passphrase"):
+            values["private_key_file_pwd"] = v["passphrase"]
+    elif v.get("auth") == "sso":
+        values["authenticator"] = "externalbrowser"
+    else:
+        values["password"] = v.get("password")
+    return {k: v for k, v in values.items() if v}
+
+
 def settings(url: str = "snowflake://") -> dict[str, Any]:
     """Connection settings from the URL, filled in from the environment."""
+    from murakumo import signin
+
+    if signin.signed_in(url):
+        return _own(url)
     parts = urlsplit(url)
     query = {k: v[0] for k, v in parse_qs(parts.query).items()}
     path = [p for p in parts.path.split("/") if p]
@@ -71,6 +108,27 @@ def connect(url: str = "snowflake://", **overrides: Any) -> Any:
     except snowflake.connector.errors.Error as exc:
         message = str(exc).strip().splitlines()[0]
         raise SnowflakeUnavailable(f"cannot connect to Snowflake account {params.get('account')}: {message}") from None
+
+
+def check(url: str) -> dict[str, Any]:
+    """Sign in and say who as, and how many schemas the database has: proof the sign-in works,
+    without reading the whole catalogue."""
+    database = settings(url).get("database")
+    connection = connect(url)
+    try:
+        cursor = connection.cursor()
+        user, role, warehouse = cursor.execute("select current_user(), current_role(), current_warehouse()").fetchone()
+        try:
+            cursor.execute(f'show terse schemas in database "{database}"' if database else "show terse schemas")
+            schemas = [row[1] for row in cursor.fetchall() if row[1] not in SYSTEM_SCHEMAS]
+        except Exception as exc:  # noqa: BLE001 - the connector's ProgrammingError
+            message = str(exc).strip().splitlines()[0]
+            raise SnowflakeUnavailable(
+                f"signed in as {user}, but cannot read database {database} as role {role}: {message}"
+            ) from None
+    finally:
+        connection.close()
+    return {"user": user, "role": role, "warehouse": warehouse, "database": database, "schemas": schemas}
 
 
 def fold(name: str) -> str:

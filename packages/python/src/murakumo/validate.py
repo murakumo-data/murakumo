@@ -226,7 +226,28 @@ def validate_project(project: Project) -> list[Diagnostic]:
         if one_side is not None:
             keys = {(k.to if one_side is target else k.from_).lower() for k in rel.keys}
             identifying = {a.name.lower() for a in one_side.attributes if a.key in (KeyRole.PRIMARY, KeyRole.NATURAL)}
-            if not identifying or not identifying <= keys:
+            other = source if one_side is target else target
+            other_keys = {(k.from_ if other is source else k.to).lower() for k in rel.keys}
+            other_identifying = {
+                a.name.lower() for a in other.attributes if a.key in (KeyRole.PRIMARY, KeyRole.NATURAL)
+            }
+            if (not identifying or not identifying <= keys) and other_identifying and other_identifying <= other_keys:
+                # The key is on the other side: the arrow points from the table that is pointed at.
+                mine = ", ".join(sorted(other_keys))
+                theirs = ", ".join(sorted(keys))
+                out.append(
+                    warning(
+                        "MK333",
+                        f"{rel.from_} → {rel.to} is the wrong way round: {mine} is the key of {other.name}, and "
+                        f"{theirs} is not the key of {one_side.name}, so each {one_side.name} row points at one "
+                        f"{other.name} "
+                        f"row. As drawn, every {other.name} row must have a {one_side.name} row, and its test fails "
+                        f"for those that do not. Reverse it: {one_side.name} → {other.name}, many to one",
+                        rel_file,
+                        where,
+                    )
+                )
+            elif not identifying or not identifying <= keys:
                 out.append(
                     warning(
                         "MK302",
@@ -500,6 +521,33 @@ def _check_entity(
 
     for attribute in entity.attributes:
         where = f"attributes[{attribute.name}]"
+        if attribute.from_json is not None:
+            holder = entity.attribute(attribute.from_json.column)
+            if entity.layer is not Layer.RAW:
+                out.append(
+                    error(
+                        "MK332", "only a raw table's columns are unpacked from JSON (in its staging view)", file, where
+                    )
+                )
+            elif holder is None:
+                out.append(
+                    error(
+                        "MK332", f"from_json: {entity.name} has no column {attribute.from_json.column!r}", file, where
+                    )
+                )
+            elif holder.from_json is not None:
+                out.append(
+                    error(
+                        "MK332",
+                        f"from_json: {holder.name} is itself unpacked; unpack from a stored column",
+                        file,
+                        where,
+                    )
+                )
+            elif holder.logical_type.family not in ("json", "text", "struct", "array"):
+                out.append(
+                    error("MK332", f"from_json: {holder.name} holds {holder.type}, not JSON or text", file, where)
+                )
         if attribute.key is KeyRole.PRIMARY and attribute.nullable:
             out.append(warning("MK311", "primary key column is nullable; set nullable: false", file, where))
         if attribute.pii and attribute.classification in (None, Classification.PUBLIC, Classification.INTERNAL):

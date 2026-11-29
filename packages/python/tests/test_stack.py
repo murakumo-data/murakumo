@@ -316,3 +316,99 @@ service Shop { rpc Place(Order) returns (Refund); }
     assert order.attributes[0].description == "The order's id."
     assert [(a.name, a.type) for a in refund.attributes] == [("order_id", "string"), ("amount", "double")]
     assert [e.name for e in import_proto(str(proto), "shop", only=["Line"]).entities] == ["line"]
+
+
+ENVELOPES = """syntax = "proto3";
+package com.example.account;
+import "google/protobuf/timestamp.proto";
+
+message AccountEvent {
+  optional string idempotency_key = 1;
+  oneof body {
+    AccountOpenedV1 account_opened_v1 = 2;
+    AccountClosedV1 account_closed_v1 = 3;
+  }
+  message AccountOpenedV1 {
+    string account_id = 1;
+    google.protobuf.Timestamp opened_at = 2;
+    Identification identification = 3;
+  }
+  message AccountClosedV1 { string account_id = 1; }
+}
+
+// Only a part of the events above, so not a table.
+message Identification { string iban = 1; }
+"""
+
+
+def test_envelopes_become_a_table_per_choice_and_topics_decode_them(project, tmp_path):
+    folder = project.root / "protos" / "account"
+    folder.mkdir(parents=True)
+    (folder / "account_event.proto").write_text(ENVELOPES)
+    (project.root / "protos" / "notes.txt").write_text("not a proto")
+    result = runner.invoke(app, ["import", "protobuf", "protos", "--source", "bank", "-p", str(project.root)])
+    assert result.exit_code == 0, result.output
+    project = reload(project)
+    opened = project.model.entity("account_opened_v1")
+    assert [(a.name, a.type) for a in opened.attributes] == [
+        ("idempotency_key", "string"),
+        ("account_id", "string"),
+        ("opened_at", "timestamp_tz"),
+        ("identification", "json"),
+    ]
+    assert opened.properties == {
+        "proto": "protos/account/account_event.proto",
+        "message": "AccountEvent",
+        "variant": "account_opened_v1",
+    }
+    assert opened.load.value == "append"
+    assert project.model.entity("identification") is None and project.model.entity("account_event") is None
+    assert project.model.entity("account_closed_v1") is not None
+
+    # The topic only says which topic: the .proto file, message and choice come from the table.
+    stack.set_connection(
+        project,
+        "bank",
+        {
+            "kind": "kafka",
+            "bootstrap_servers": "b-1.msk.eu-west-2.amazonaws.com:9098",
+            "security_protocol": "SASL_SSL",
+            "sasl_mechanism": "AWS_MSK_IAM",
+            "region": "eu-west-2",
+            "topics": [{"table": "account_opened_v1", "topic": "account-events"}],
+        },
+    )
+    project = reload(project)
+    from murakumo.generate.ingestion import requirements, settings
+
+    declaration = next(d for d in project.manifest.sources if d.name == "bank")
+    topic = settings(project, declaration)["connection"]["topics"][0]
+    assert topic == {
+        "table": "account_opened_v1",
+        "topic": "account-events",
+        "proto": "protos/account/account_event.proto",
+        "message": "AccountEvent",
+        "variant": "account_opened_v1",
+    }
+    needs = requirements(project, declaration)
+    assert "grpcio-tools>=1.64" in needs and "aws-msk-iam-sasl-signer-python>=1.0" in needs
+    assert not [p for p in stack.check(project) if p[1] == "stream" and p[0] == "error"]
+    stack.set_parts(project, {"stream": "flink"})
+    problems = [m for level, part, m in stack.check(reload(project)) if part == "stream" and level == "error"]
+    assert problems and "account_opened_v1 hold protobuf" in problems[0]
+
+
+def test_a_proto_folder_can_be_a_sources_from_line(project):
+    from murakumo.importers import import_declared
+    from murakumo.manifest import SourceDeclaration
+    from murakumo.sources import SourceError, from_line
+
+    (project.root / "protos").mkdir()
+    (project.root / "protos" / "account_event.proto").write_text(ENVELOPES)
+    assert from_line("protobuf", "protos") == "protobuf:protos"
+    with pytest.raises(SourceError):
+        from_line("protobuf", "https://example.com/a.proto")
+    declaration = SourceDeclaration.model_validate({"name": "bank", "from": "protobuf:protos"})
+    (imported,) = import_declared(declaration, project.root)
+    assert sorted(e.name for e in imported.entities) == ["account_closed_v1", "account_opened_v1"]
+    assert imported.entities[0].properties["proto"] == "protos/account_event.proto"

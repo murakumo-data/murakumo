@@ -143,8 +143,8 @@ class SqlBackend:
         return str(value)
 
     def _insert(self, schema: str, entity: Entity, rows: list[list]) -> None:
-        names = ", ".join(self.q(a.name) for a in entity.attributes)
-        marks = ", ".join(self.param for _ in entity.attributes)
+        names = ", ".join(self.q(a.name) for a in entity.stored_attributes)
+        marks = ", ".join(self.param for _ in entity.stored_attributes)
         sql = (
             f"insert into {self.table(schema, entity)} ({names}, _ingested_at, _batch_id) "
             f"values ({marks}, current_timestamp, '{self.batch}')"
@@ -154,7 +154,7 @@ class SqlBackend:
             self.execute(sql, chunk, many=True)
 
     def load_rows(self, schema: str, entity: Entity, rows: list[dict]) -> int:
-        columns = [a.name for a in entity.attributes]
+        columns = [a.name for a in entity.stored_attributes]
         self._insert(schema, entity, [[row.get(c) for c in columns] for row in rows])
         return len(rows)
 
@@ -168,7 +168,7 @@ class SqlBackend:
         if location.startswith("snowflake:"):
             raise LoadError(f"{entity.name}: Snowflake tables can only be loaded with --warehouse snowflake")
         location = check_columns(entity, location)
-        columns = ", ".join(quote_identifier(a.name, "duckdb") for a in entity.attributes)
+        columns = ", ".join(quote_identifier(a.name, "duckdb") for a in entity.stored_attributes)
         keys = loading.keys(entity)
         latest = ""
         if mode == "incremental" and keys:
@@ -184,7 +184,7 @@ class SqlBackend:
         finally:
             connection.close()
         if latest and rows:
-            positions = [[a.name for a in entity.attributes].index(k) for k in keys]
+            positions = [[a.name for a in entity.stored_attributes].index(k) for k in keys]
             where = " and ".join(f"{self.q(k)} = {self.param}" for k in keys)
             self.execute(
                 f"delete from {self.table(schema, entity)} where {where}",
