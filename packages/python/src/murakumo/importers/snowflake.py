@@ -53,7 +53,10 @@ def _own(url: str) -> dict[str, Any]:
     }
     if v.get("auth") == "key_pair":
         values["authenticator"] = "SNOWFLAKE_JWT"
-        values["private_key_file"] = os.path.expanduser(v["private_key_path"])
+        try:  # a path kept before paths were checked: read it the same forgiving way
+            values["private_key_file"] = signin.key_file(v["private_key_path"])
+        except signin.SignInError as exc:
+            raise SnowflakeUnavailable(f"the private key: {exc}") from None
         if v.get("passphrase"):
             values["private_key_file_pwd"] = v["passphrase"]
     elif v.get("auth") == "sso":

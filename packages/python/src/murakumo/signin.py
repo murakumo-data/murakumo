@@ -90,7 +90,9 @@ KINDS: dict[str, Kind] = {
                 Field(
                     "private_key_path",
                     "Private key file",
-                    "e.g. ~/.ssh/snowflake_key.p8",
+                    "e.g. ~/rsa_key.p8",
+                    help="Where the private key (.p8) is on this computer: a full path, or ~/ for your home "
+                    "folder. Pasted with quotes is fine.",
                     kept="yours",
                     when={"auth": ["key_pair"]},
                 ),
@@ -247,7 +249,47 @@ def _clean(kind: Kind, values: dict[str, str]) -> dict[str, str]:
     return values
 
 
-def build(source: str, kind_name: str, given: dict[str, str]) -> tuple[str, dict[str, str]]:
+KEY_FILES = ("private_key_path", "key_file")  # fields that are a path to a key file on this machine
+
+
+def key_file(text: str, root: Path | None = None) -> str:
+    """The key file a typed or pasted path means, as a full path that exists. Accepts quotes (as
+    Windows' Copy as path adds), backslash-escaped spaces (as a terminal drag adds), ~, $HOME and
+    %USERPROFILE%; a bare or relative name is looked for in the project, then in the home folder.
+    Raises SignInError saying where it looked and which key files are there."""
+    value = text.strip()
+    if value.startswith("-----BEGIN"):
+        raise SignInError("that is the key itself: give the path of the file it is in, such as ~/rsa_key.p8")
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+        value = value[1:-1].strip()
+    if "\\ " in value:
+        value = value.replace("\\ ", " ")
+    value = os.path.expandvars(os.path.expanduser(value))
+    path = Path(value)
+    tried = [path] if path.is_absolute() else [*([root / path] if root else []), Path.home() / path]
+    found = next((p for p in tried if p.is_file()), None)
+    if found is None:
+        home = Path.home()
+        places = dict.fromkeys([tried[-1].parent, home, home / ".snowflake", home / ".ssh", home / "keys"])
+        keys = [
+            str(k).replace(str(home), "~", 1)
+            for place in places
+            if place.is_dir()
+            for k in sorted(place.glob("*"))
+            if k.is_file()
+            and (k.suffix in (".p8", ".pem", ".key") or (k.suffix == ".json" and "key" in k.name.lower()))
+        ][:6]
+        hint = f" Key files on this computer: {', '.join(keys)}." if keys else ""
+        looked = " or ".join(str(p) for p in tried)
+        raise SignInError(f"no file at {looked}.{hint} Give the full path, such as {Path.home() / 'rsa_key.p8'}")
+    if found.suffix == ".pub":
+        raise SignInError(
+            f"{found} is the public key: give the private one (usually the same name without .pub, or .p8)"
+        )
+    return str(found.resolve())
+
+
+def build(source: str, kind_name: str, given: dict[str, str], root: Path | None = None) -> tuple[str, dict[str, str]]:
     """The ``introspect:`` URL for a sign-in, and the .env values to keep: {variable: value}. A
     blank secret keeps the one already kept."""
     kind = KINDS.get(kind_name)
@@ -273,6 +315,8 @@ def build(source: str, kind_name: str, given: dict[str, str]) -> tuple[str, dict
                 query[f.key] = value
             continue
         name = variable(source, kind, f.key)
+        if value and f.key in KEY_FILES:
+            value = key_file(value, root)
         if value:
             keep[name] = value
         elif f.required and not os.environ.get(name):

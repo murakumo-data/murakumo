@@ -12,7 +12,12 @@ from murakumo.scaffold import init_project
 
 
 @pytest.fixture(autouse=True)
-def clean_environment(monkeypatch):
+def clean_environment(monkeypatch, tmp_path):
+    home = tmp_path / "home"  # key files the tests name, in a home folder of their own
+    home.mkdir()
+    (home / "k.p8").write_text("-----BEGIN PRIVATE KEY-----\n")
+    (home / "sa.json").write_text("{}")
+    monkeypatch.setenv("HOME", str(home))
     for name in list(__import__("os").environ):
         if name.startswith(("CRM_", "SNOWFLAKE_")):
             monkeypatch.delenv(name, raising=False)
@@ -61,7 +66,10 @@ def test_each_kind_keeps_shared_settings_in_the_url_and_yours_in_env(monkeypatch
         got = signin.values(url)
         for key, value in given.items():
             if key not in ("account", "host"):
-                assert got[key] == value.split(":")[0] if key == "host" else got[key] == value, (kind, key)
+                if key in signin.KEY_FILES:  # kept as the full path to it
+                    assert got[key].endswith(value.removeprefix("~/")), (kind, key)
+                else:
+                    assert got[key] == value, (kind, key)
 
 
 def test_a_snowflake_sign_in_never_reads_the_shells_variables(monkeypatch):
@@ -389,3 +397,32 @@ def test_canvas_aws_sign_in_checks_the_bucket_and_survives_saving_the_form(clien
     files["files"][0]["pattern"] = "trips_*.csv"
     assert client.put("/api/sources/drops/connection", json={"connection": files}).status_code == 200
     assert "DROPS_AWS_SECRET_ACCESS_KEY" in (root / "murakumo.yaml").read_text()
+
+
+def test_a_key_path_is_found_however_it_is_typed(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    home = tmp_path / "home"
+    (home / ".snowflake").mkdir(parents=True, exist_ok=True)
+    key = home / "rsa_key.p8"
+    key.write_text("-----BEGIN PRIVATE KEY-----\n...\n")
+    (home / "rsa_key.pub").write_text("public")
+    project = tmp_path / "project"
+    project.mkdir()
+    for typed in ("~/rsa_key.p8", f'"{key}"', f"'{key}'", "rsa_key.p8", "$HOME/rsa_key.p8", f"  {key}  "):
+        assert signin.key_file(typed, project) == str(key.resolve()), typed
+    (project / "local.p8").write_text("k")
+    assert signin.key_file("local.p8", project) == str((project / "local.p8").resolve())
+    with pytest.raises(signin.SignInError, match="public key"):
+        signin.key_file("~/rsa_key.pub", project)
+    with pytest.raises(signin.SignInError, match="the key itself"):
+        signin.key_file("-----BEGIN PRIVATE KEY-----", project)
+    with pytest.raises(signin.SignInError, match=r"no file at .*Key files on this computer: .*~/rsa_key\.p8"):
+        signin.key_file("~/missing.p8", project)
+    # The sign-in keeps the full path, so it works from anywhere later.
+    _, keep = signin.build(
+        "crm",
+        "snowflake",
+        {"account": "ACC", "database": "DB", "auth": "key_pair", "user": "u", "private_key_path": "~/rsa_key.p8"},
+        project,
+    )
+    assert keep["CRM_SNOWFLAKE_PRIVATE_KEY_PATH"] == str(key.resolve())
