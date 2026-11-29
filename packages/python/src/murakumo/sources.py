@@ -32,6 +32,7 @@ KINDS = {
     "excel": "excel",
     "file": "file",  # a Parquet, CSV or JSON data file
     "openapi": "openapi",
+    "protobuf": "protobuf",  # a .proto file, or a folder of them
 }
 _ENV_NAME = re.compile(r"^[A-Z_][A-Z0-9_]*$")
 
@@ -52,12 +53,15 @@ def _declaration(project: Project, name: str) -> SourceDeclaration | None:
 
 
 def kind_of(declaration: SourceDeclaration | None) -> str | None:
-    """csv, excel, file, openapi, database or snowflake, from the ``from:`` line."""
+    """csv, excel, file, openapi, protobuf, database or snowflake, from the ``from:`` line."""
     if declaration is None or not declaration.from_:
         return None
     scheme, _, target = declaration.from_.partition(":")
     if scheme == "introspect":
-        return "snowflake" if target.startswith("snowflake:") else "database"
+        from murakumo import signin
+
+        kind = signin.kind_of_url(target)
+        return kind.name if kind is not None else "database"
     return scheme
 
 
@@ -113,6 +117,8 @@ def from_line(kind: str, location: str) -> str:
         return f"introspect:snowflake:///{database}" if database else "introspect:snowflake://"
     if not location:
         raise SourceError("give the path or URL to read from")
+    if "://" in location and kind == "protobuf":
+        raise SourceError(".proto files are read from the project: copy them into it, such as protos/")
     if "://" in location and kind in ("csv", "excel"):
         raise SourceError("data dictionaries are read from a file in the project, not a URL")
     return f"{KINDS[kind]}:{location}"
@@ -132,6 +138,27 @@ def add_source(project: Project, name: str, kind: str, location: str) -> SourceD
     except ManifestEditError as exc:
         raise SourceError(str(exc)) from None
     return declaration
+
+
+def set_from(project: Project, name: str, line: str) -> SourceDeclaration:
+    """Point a source at a new ``from:`` line, declaring it if need be (keeping its connection)."""
+    if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+        raise SourceError(f"{name!r} is not a valid name: use letters, digits and underscores")
+    existing = _declaration(project, name)
+    if existing is None and project.model.source(name):
+        raise SourceError(f"source {name!r} already exists and is not read from a database")
+    entries = [s.model_dump(by_alias=True, exclude_defaults=True) for s in project.manifest.sources]
+    if existing is None:
+        entries.append({"name": name, "from": line})
+    else:
+        for entry, declared in zip(entries, project.manifest.sources, strict=True):
+            if declared is existing:
+                entry["from"] = line
+    try:
+        project.manifest = write_section(project.root, ("sources",), entries)
+    except ManifestEditError as exc:
+        raise SourceError(str(exc)) from None
+    return _declaration(project, name)  # type: ignore[return-value]
 
 
 def remove_source(project: Project, name: str) -> str:

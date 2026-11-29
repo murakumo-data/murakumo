@@ -470,7 +470,7 @@ def views_sql(project, plan: Plan, tool: str) -> str:
             out.append(f"CREATE {keyword} IF NOT EXISTS {q(group.schema)};")
         for table in tables:
             entity = table.entity
-            columns = [f"    {q(settings['rename'](a.name))} AS {q(a.name)}" for a in entity.attributes]  # type: ignore[operator]
+            columns = [f"    {q(settings['rename'](a.name))} AS {q(a.name)}" for a in entity.stored_attributes]  # type: ignore[operator]
             columns += [
                 f"    {settings['ingested']} AS _ingested_at",
                 f"    CAST({settings['ingested']} AS {string}) AS _batch_id",
@@ -511,7 +511,7 @@ def connections(project, plan: Plan, tool: str, sources: list[SourceDeclaration]
                     "sync": "change data capture (the database's log)" if cdc else sync,
                     "primary_key": loading.keys(entity) if entity is not None else [],
                     "cursor": entity.watermark if entity is not None else None,
-                    "columns": [a.name for a in entity.attributes] if entity is not None else [],
+                    "columns": [a.name for a in entity.stored_attributes] if entity is not None else [],
                 }
             )
         schema = next((schemas[t] for t in declaration.tables() if t in schemas), f"raw_{snake(declaration.name)}")

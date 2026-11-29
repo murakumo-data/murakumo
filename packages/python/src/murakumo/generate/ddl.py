@@ -100,7 +100,7 @@ class DDL:
                 string = self.target.physical_name("string")
                 columns = [
                     (a.name, string if text else self.target.physical(a.logical_type), True, a.description)
-                    for a in entity.attributes
+                    for a in entity.stored_attributes
                 ]
                 columns += [
                     (name, self.target.physical(parse_type(logical)), True, "Written by ingestion.")

@@ -500,6 +500,33 @@ def _check_entity(
 
     for attribute in entity.attributes:
         where = f"attributes[{attribute.name}]"
+        if attribute.from_json is not None:
+            holder = entity.attribute(attribute.from_json.column)
+            if entity.layer is not Layer.RAW:
+                out.append(
+                    error(
+                        "MK332", "only a raw table's columns are unpacked from JSON (in its staging view)", file, where
+                    )
+                )
+            elif holder is None:
+                out.append(
+                    error(
+                        "MK332", f"from_json: {entity.name} has no column {attribute.from_json.column!r}", file, where
+                    )
+                )
+            elif holder.from_json is not None:
+                out.append(
+                    error(
+                        "MK332",
+                        f"from_json: {holder.name} is itself unpacked; unpack from a stored column",
+                        file,
+                        where,
+                    )
+                )
+            elif holder.logical_type.family not in ("json", "text", "struct", "array"):
+                out.append(
+                    error("MK332", f"from_json: {holder.name} holds {holder.type}, not JSON or text", file, where)
+                )
         if attribute.key is KeyRole.PRIMARY and attribute.nullable:
             out.append(warning("MK311", "primary key column is nullable; set nullable: false", file, where))
         if attribute.pii and attribute.classification in (None, Classification.PUBLIC, Classification.INTERNAL):

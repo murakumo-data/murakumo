@@ -87,7 +87,7 @@ def _land(project: Project, plan, rows: int, run: int = 0) -> dict[str, str]:
         records = data.get(entity.name, [])
         if not records:
             continue  # nothing new for it in this run
-        names = [a.name for a in entity.attributes]
+        names = [a.name for a in entity.stored_attributes]
         suffix = files.rsplit(".", 1)[-1]
         path = folder / f"{entity.name}_{RUNS[run]}_0001.{suffix}"
         if fmt == "csv":
@@ -136,7 +136,7 @@ def _changes(project: Project, raw, data: dict[str, list[dict]], rows: int) -> d
             continue
         changeable = [
             a.name
-            for a in entity.attributes
+            for a in entity.stored_attributes
             if a.logical_type.family == "text"
             and not a.accepted_values
             and a.name not in keys

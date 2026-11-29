@@ -258,8 +258,35 @@ name its raw table's column has (`odata_etag`, `Trip_Distance_mi`), so the load 
 - SFTP and folders copy each file once, by name, size and time.
 - Protobuf files hold length-delimited messages. Each message becomes a JSON record, with the
   field names as the .proto file writes them.
-- `murakumo import protobuf protos/orders.proto --source events` makes a raw table per message
-  type, with each field's type.
+- `murakumo import protobuf protos/ --source events` makes a raw table per message type, with
+  each field's type (see [importing](importing.md#protobuf)). A table imported that way already
+  knows its .proto file, message and envelope choice, so `messages` needs only `table` and
+  `pattern`, and the connection's `proto` can be left out. Its `location` can be an S3 folder.
+
+### AWS sign-in
+
+A source whose folder is in S3 (`files`, `protobuf`), or that reads Amazon MSK with IAM (`kafka`),
+says how it signs in to AWS. In the canvas: **Sources → Connection → AWS sign-in**, once the
+connection is saved:
+
+| Sign in with | Asks for | Kept |
+| --- | --- | --- |
+| A profile | its name in `~/.aws/config` (`aws sso login --profile NAME` signs an SSO one in) | the name in `.env` |
+| Access keys | the key id, secret and, for temporary keys, the session token | all in `.env` |
+| This computer's sign-in | nothing: whatever AWS credentials the machine has | nothing |
+
+Each can add a region and a **role to assume** (an ARN), for access granted to a role rather than
+to you. **Sign in** checks it with AWS (as whom) and, for an S3 folder, that it can be read,
+before saving. The connection keeps only the names of the variables:
+
+```yaml
+    connection:
+      kind: files
+      location: s3://partner-drops/trips
+      aws: {auth: keys, access_key_id_env: DROPS_AWS_ACCESS_KEY_ID, secret_access_key_env: DROPS_AWS_SECRET_ACCESS_KEY, region: eu-west-2}
+```
+
+The landing area (`stack.landing: s3://...`) is written with the machine's own AWS sign-in.
 
 From the command line, `murakumo source connect` writes a connection from `key=value` pairs, or
 from a file:
@@ -385,7 +412,8 @@ does not create or load the raw tables with these two: the tool does.
 ## Streaming: Kafka sources
 
 A source can be Kafka, or anything that speaks its protocol (Redpanda, Amazon MSK, Confluent
-Cloud). Each topic of JSON messages becomes a raw table.
+Cloud). Each topic becomes a raw table. Messages are JSON, or protobuf when the table was
+imported from a .proto file (or the topic names one with `proto`, `message` and `variant`).
 
 ```yaml
 sources:
@@ -413,6 +441,34 @@ generation:
 
 Flink and Spark land files where the loads look, so loading stays the stack's choice. Their part
 files (`part-...`) are read as JSON lines; in-progress files are skipped.
+
+### Protobuf topics and Amazon MSK
+
+```yaml
+sources:
+  - name: afinbank
+    from: protobuf:protos                  # the tables, one per message (or envelope choice)
+    connection:
+      kind: kafka
+      bootstrap_servers: b-1.mycluster.kafka.eu-west-2.amazonaws.com:9098
+      security_protocol: SASL_SSL
+      sasl_mechanism: AWS_MSK_IAM          # sign in with AWS: see "AWS sign-in" below
+      aws: {auth: profile, profile_env: AFINBANK_AWS_PROFILE, region: eu-west-2}
+      topics:
+        - {table: outbound_payment_completed_event_v1, topic: payment-events}
+        - {table: inbound_payment_completed_event_v1, topic: payment-events}
+```
+
+- Each table's messages are decoded with its .proto file. For an envelope's choice, only the
+  messages of that choice are kept, so two tables can read the same topic.
+- A schema registry's header is taken off first: Confluent's, and AWS Glue Schema Registry's
+  (zlib-compressed too). Plain protobuf needs nothing.
+- `AWS_MSK_IAM` needs no user or password: it signs a token with the source's AWS sign-in
+  (below), or with whatever the machine is signed in with when it has none. The cluster's IAM
+  port is usually 9098.
+- Install the libraries with `uv tool install 'murakumo[canvas,msk]'` (or `[kafka,protobuf]`
+  without MSK IAM). Generated extract code lists them in its `requirements.txt`.
+- Only the `consumer` engine decodes protobuf; the stack check says so if another one is chosen.
 
 ## Open tables: Iceberg and catalogs
 

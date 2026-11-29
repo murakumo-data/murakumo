@@ -1,5 +1,41 @@
 # Changelog
 
+## Unreleased
+
+**Added**
+
+- **Protobuf envelopes become a table per version.** A message that is only a `oneof` of other
+  messages (`AccountDocument { oneof body { AccountDocumentV1 ... } }`) now imports as a table per
+  choice, with that message's fields as real columns, after the fields the envelope shares (an
+  idempotency key, a timestamp). Fetching keeps each table's own messages. Messages used only as
+  another's field type are no longer tables of their own.
+- **A folder of .proto files** imports in one go: `murakumo import protobuf protos/ --source
+  events`, or **New source → Protobuf (.proto)** in the canvas, or `from: protobuf:protos`.
+- **Protobuf on Kafka.** A topic whose table came from a .proto file is decoded with it, with a
+  Confluent or AWS Glue Schema Registry header taken off when there is one.
+- **Amazon MSK with IAM**: `sasl_mechanism: AWS_MSK_IAM` and `region` sign in with the AWS
+  credentials Murakumo runs with. New extras: `murakumo[protobuf]` and `murakumo[msk]`.
+
+- **Sign in to a database from the canvas**, as in any client for it: Snowflake (password, key
+  pair or SSO), PostgreSQL, Amazon Redshift, Google BigQuery and Databricks. The account, host and
+  database go in `murakumo.yaml`; your user, password, key or token go in the project's `.env`
+  under the source's own names, and nothing is read from `SNOWFLAKE_*` or other shell variables.
+  A wrong password is fixed by typing it again. Importing tables now works from Redshift,
+  BigQuery and Databricks too (columns, keys and descriptions).
+- **AWS sign-in for S3 folders and Amazon MSK**, the same way: a profile (SSO too), access keys,
+  or the machine's own sign-in, with a region and a role to assume. Kept per source in `.env`,
+  checked against AWS (and the S3 folder) before it is saved. Protobuf sources now read their
+  files from S3 too.
+- **Unpack a JSON column into columns, in staging.** **Unpack into columns…** on a raw table's
+  JSON column reads the keys from the loaded data (an object's keys, nested ones too, or the
+  names in a list of name/value pairs), with a type for each. The chosen ones become real columns
+  of the staging view, usable as keys and in relationships; the raw table keeps the JSON.
+
+**Changed**
+
+- Tables imported from .proto files load as `append`, and keep their .proto file's path from the
+  project, so each protobuf message (or Kafka topic) can use its own file.
+
 ## 1.3.6 (2026-11-29)
 
 **Added**

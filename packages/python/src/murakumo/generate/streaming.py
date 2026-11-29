@@ -92,7 +92,7 @@ def _flink(project, plan: Plan, declaration) -> str:
         "",
     ]
     for topic, entity in _tables(plan, declaration):
-        columns = ",\n".join(f"  `{a.name}` {_flink_type(a)}" for a in entity.attributes)
+        columns = ",\n".join(f"  `{a.name}` {_flink_type(a)}" for a in entity.stored_attributes)
         source, sink = f"{topic.table}_topic", f"{topic.table}_landing"
         properties = [
             ("connector", "kafka"),
@@ -139,7 +139,7 @@ def _spark(project, plan: Plan, declaration) -> str:
     landing = project.manifest.stack.landing.rstrip("/")
     tables = []
     for topic, entity in _tables(plan, declaration):
-        fields = ", ".join(f'StructField("{a.name}", {_spark_type(a)})' for a in entity.attributes)
+        fields = ", ".join(f'StructField("{a.name}", {_spark_type(a)})' for a in entity.stored_attributes)
         tables.append(
             f'    "{topic.table}": ("{topic.topic}", "raw_{snake(declaration.name)}.{topic.table}", '
             f"StructType([{fields}])),"

@@ -457,11 +457,44 @@ def _list_local(location: str, pattern: str) -> list[tuple[str, int, float]]:
     return found
 
 
-def _list_s3(location: str, pattern: str):
-    import boto3  # type: ignore[import-not-found]
+def aws_session(c: dict[str, Any]):
+    """A boto3 session signed in the way the connection's ``aws`` section says: a profile, access
+    keys from the variables it names, or (with no section) whatever this machine is signed in with;
+    then, with ``role_arn``, as that role."""
+    try:
+        import boto3  # type: ignore[import-not-found]
+    except ImportError:
+        raise ExtractError("AWS needs boto3: pip install boto3") from None
+    a = c.get("aws") or {}
+    region = a.get("region") or c.get("region") or os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION")
+    options: dict[str, Any] = {"region_name": region} if region else {}
+    if a.get("auth") == "profile" and a.get("profile_env"):
+        options["profile_name"] = secret(a["profile_env"], "the AWS profile")
+    elif a.get("auth") == "keys":
+        options["aws_access_key_id"] = secret(a.get("access_key_id_env"), "the AWS access key id")
+        options["aws_secret_access_key"] = secret(a.get("secret_access_key_env"), "the AWS secret access key")
+        if a.get("session_token_env") and os.environ.get(a["session_token_env"]):
+            options["aws_session_token"] = os.environ[a["session_token_env"]]
+    try:
+        session = boto3.Session(**options)
+        if a.get("role_arn"):
+            granted = session.client("sts").assume_role(RoleArn=a["role_arn"], RoleSessionName="murakumo")[
+                "Credentials"
+            ]
+            session = boto3.Session(
+                aws_access_key_id=granted["AccessKeyId"],
+                aws_secret_access_key=granted["SecretAccessKey"],
+                aws_session_token=granted["SessionToken"],
+                **({"region_name": region} if region else {}),
+            )
+    except Exception as exc:  # noqa: BLE001 - botocore's ProfileNotFound, ClientError...
+        raise ExtractError(f"cannot sign in to AWS: {exc}") from None
+    return session
 
+
+def _list_s3(location: str, pattern: str, session=None):
     bucket, _, prefix = location.removeprefix("s3://").partition("/")
-    client = boto3.client("s3", region_name=os.environ.get("AWS_REGION"))
+    client = (session or aws_session({})).client("s3")
     found = []
     for page in client.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix.rstrip("/") + "/"):
         for item in page.get("Contents", []):
@@ -496,7 +529,7 @@ def extract_files(settings: dict[str, Any], landing: Landing, state: dict[str, A
             continue
         location = c["location"].rstrip("/")
         if location.startswith("s3://"):
-            client, bucket, prefix, found = _list_s3(location, fileset["pattern"])
+            client, bucket, prefix, found = _list_s3(location, fileset["pattern"], aws_session(c))
 
             def fetch(name: str, local: Path, client=client, bucket=bucket, prefix=prefix) -> None:
                 client.download_file(bucket, f"{prefix.rstrip('/')}/{name}", str(local))
@@ -588,24 +621,111 @@ def extract_database(settings: dict[str, Any], landing: Landing, state: dict[str
 # Protobuf -----------------------------------------------------------------------------------------
 
 
+_MODULES: dict[str, Any] = {}
+
+
 def _messages_module(proto: str):
-    """The .proto file compiled to Python with grpcio-tools, and imported."""
+    """The .proto file compiled to Python with grpcio-tools, and imported (once per run)."""
+    proto_path = Path(proto).resolve()
+    if str(proto_path) in _MODULES:
+        return _MODULES[str(proto_path)]
     try:
+        import grpc_tools  # type: ignore[import-not-found]
         from grpc_tools import protoc  # type: ignore[import-not-found]
     except ImportError:
         raise ExtractError("protobuf needs protobuf and grpcio-tools: pip install protobuf grpcio-tools") from None
     import importlib.util
 
-    proto_path = Path(proto).resolve()
+    if not proto_path.is_file():
+        raise ExtractError(f"no .proto file at {proto}")
     out = Path(tempfile.mkdtemp())
-    code = protoc.main(["protoc", f"-I{proto_path.parent}", f"--python_out={out}", str(proto_path)])
+    well_known = Path(grpc_tools.__file__).parent / "_proto"  # google/protobuf/timestamp.proto and the rest
+    code = protoc.main(["protoc", f"-I{proto_path.parent}", f"-I{well_known}", f"--python_out={out}", str(proto_path)])
     if code != 0:
         raise ExtractError(f"protoc could not compile {proto}")
     module_file = out / f"{proto_path.stem}_pb2.py"
     spec = importlib.util.spec_from_file_location(f"{proto_path.stem}_pb2", module_file)
     module = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
     spec.loader.exec_module(module)  # type: ignore[union-attr]
+    _MODULES[str(proto_path)] = module
     return module
+
+
+def _message_type(module, name: str):
+    """A message class by its name in the .proto file; nested ones as Outer.Inner."""
+    kind = module
+    for part in name.split("."):
+        kind = getattr(kind, part, None)
+        if kind is None:
+            raise ExtractError(f"the .proto file has no message {name}")
+    return kind
+
+
+class Decoder:
+    """Turns one encoded message into the record for a table: the message's fields as JSON, with the
+    names the .proto file gives them. For a versioned envelope (``variant``), only messages of that
+    choice give a record: the choice's fields, after the envelope's own (an idempotency key, say)."""
+
+    def __init__(self, proto: str, message: str, variant: str | None = None):
+        from google.protobuf import json_format  # type: ignore[import-not-found]
+
+        self.json = json_format
+        self.kind = _message_type(_messages_module(proto), message)
+        self.variant = variant
+        if variant and variant not in self.kind.DESCRIPTOR.fields_by_name:
+            raise ExtractError(f"{message} has no field {variant}")
+
+    def record(self, raw: bytes) -> dict[str, Any] | None:
+        parsed = self.kind()
+        parsed.ParseFromString(raw)
+        if not self.variant:
+            return self.json.MessageToDict(parsed, preserving_proto_field_name=True)
+        if not parsed.HasField(self.variant):
+            return None
+        inner = getattr(parsed, self.variant)
+        oneof = self.kind.DESCRIPTOR.fields_by_name[self.variant].containing_oneof
+        parsed.ClearField(oneof.name if oneof else self.variant)
+        shared = self.json.MessageToDict(parsed, preserving_proto_field_name=True)
+        return {**shared, **self.json.MessageToDict(inner, preserving_proto_field_name=True)}
+
+
+def unframe(value: bytes) -> bytes:
+    """A Kafka message's protobuf bytes, without a schema registry's header when there is one.
+
+    A protobuf message never starts with byte 0 or 3 (field number 0 does not exist), so those mark
+    a header: 0 is Confluent's (a 4-byte schema id, then the message indexes as varints), 3 is AWS
+    Glue Schema Registry's (a compression byte, 5 for zlib, then a 16-byte schema version id)."""
+    if not value:
+        return value
+    if value[0] == 0 and len(value) >= 5:
+        position = 5
+        count, position = _varint(value, position)
+        for _ in range(_zigzag(count)):
+            _, position = _varint(value, position)
+        return value[position:]
+    if value[0] == 3 and len(value) >= 18:
+        body = value[18:]
+        if value[1] == 5:
+            import zlib
+
+            body = zlib.decompress(body)
+        return body
+    return value
+
+
+def _varint(data: bytes, position: int) -> tuple[int, int]:
+    result = shift = 0
+    while True:
+        byte = data[position]
+        position += 1
+        result |= (byte & 0x7F) << shift
+        if not byte & 0x80:
+            return result, position
+        shift += 7
+
+
+def _zigzag(n: int) -> int:
+    return (n >> 1) ^ -(n & 1)
 
 
 def _delimited(data: bytes):
@@ -625,28 +745,38 @@ def _delimited(data: bytes):
 
 
 def extract_protobuf(settings: dict[str, Any], landing: Landing, state: dict[str, Any], only: str | None):
-    from google.protobuf import json_format  # type: ignore[import-not-found]
-
     c = settings["connection"]
-    module = _messages_module(c["proto"])
     done = {}
     for message in c.get("messages") or []:
         table = message["table"]
         if only and table != only:
             continue
-        kind = getattr(module, message["message"])
+        proto = message.get("proto") or c.get("proto")
+        if not proto:
+            raise ExtractError(f"{table}: no .proto file; give the connection or the message a proto")
+        decoder = Decoder(proto, message["message"], message.get("variant"))
         writer = Writer(landing, table)
         location = c["location"].rstrip("/")
-        found = _list_local(location, message["pattern"]) if "://" not in location else []
+        if location.startswith("s3://"):
+            client, bucket, prefix, found = _list_s3(location, message["pattern"], aws_session(c))
+
+            def read(name: str, client=client, bucket=bucket, prefix=prefix) -> bytes:
+                return client.get_object(Bucket=bucket, Key=f"{prefix.rstrip('/')}/{name}")["Body"].read()
+        else:
+            found = _list_local(location, message["pattern"])
+
+            def read(name: str, location=location) -> bytes:
+                return (Path(location) / name).read_bytes()
+
         seen = state.setdefault(table, {}).setdefault("files", {})
-        for name, size, mtime in found:
+        for name, size, mtime in sorted(found, key=lambda f: f[2]):
             mark = f"{size}:{int(mtime)}"
             if seen.get(name) == mark:
                 continue
-            for raw in _delimited((Path(location) / name).read_bytes()):
-                parsed = kind()
-                parsed.ParseFromString(raw)
-                writer.add(json_format.MessageToDict(parsed, preserving_proto_field_name=True))
+            for raw in _delimited(read(name)):
+                record = decoder.record(raw)
+                if record is not None:
+                    writer.add(record)
             seen[name] = mark
         writer.flush()
         done[table] = (writer.count, writer.files)
@@ -669,11 +799,57 @@ def kafka_consumer(c: dict[str, Any], group: str, **options: Any):
         "group_id": group,
         **options,
     }
-    if c.get("sasl_mechanism"):
+    if c.get("sasl_mechanism") == "AWS_MSK_IAM":
+        # Amazon MSK with IAM: a token signed with the AWS credentials this runs with, sent as OAUTHBEARER
+        settings["sasl_mechanism"] = "OAUTHBEARER"
+        settings["sasl_oauth_token_provider"] = _MskToken(c)
+    elif c.get("sasl_mechanism"):
         settings["sasl_mechanism"] = c["sasl_mechanism"]
         settings["sasl_plain_username"] = secret(c.get("username_env"), "the Kafka user")
         settings["sasl_plain_password"] = secret(c.get("password_env"), "the Kafka password")
     return KafkaConsumer(**settings)
+
+
+class _MskToken:
+    """kafka-python's OAUTHBEARER token provider for Amazon MSK IAM."""
+
+    def __init__(self, c: dict[str, Any]):
+        try:
+            from aws_msk_iam_sasl_signer import MSKAuthTokenProvider  # type: ignore[import-not-found]
+        except ImportError:
+            raise ExtractError(
+                "MSK IAM needs aws-msk-iam-sasl-signer-python: pip install aws-msk-iam-sasl-signer-python"
+            ) from None
+        self.provider = MSKAuthTokenProvider
+        a = c.get("aws") or {}
+        self.region = (
+            a.get("region") or c.get("region") or os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION")
+        )
+        if not self.region:
+            raise ExtractError("MSK IAM needs the cluster's region: set it in the AWS sign-in, or AWS_REGION")
+        self.credentials = None
+        if a:  # the source's own sign-in, not just this machine's
+            from botocore.credentials import CredentialProvider  # type: ignore[import-not-found]
+
+            session = aws_session(c)
+
+            class Signed(CredentialProvider):
+                METHOD = "murakumo"
+
+                def load(self):
+                    return session.get_credentials()
+
+            self.credentials = Signed()
+
+    def token(self) -> str:
+        if self.credentials is not None:
+            token, _ = self.provider.generate_auth_token_from_credentials_provider(self.region, self.credentials)
+        else:
+            token, _ = self.provider.generate_auth_token(self.region)
+        return token
+
+    def extensions(self) -> dict[str, str]:
+        return {}
 
 
 def extract_kafka(settings: dict[str, Any], landing: Landing, state: dict[str, Any], only: str | None):
@@ -696,8 +872,19 @@ def extract_kafka(settings: dict[str, Any], landing: Landing, state: dict[str, A
         )
         consumer.subscribe([item["topic"]])
         writer = Writer(landing, table)
+        decoder = Decoder(item["proto"], item["message"], item.get("variant")) if item.get("proto") else None
         try:
             for message in consumer:
+                if decoder is not None:
+                    try:
+                        record = decoder.record(unframe(message.value or b""))
+                    except Exception as exc:  # the protobuf library's DecodeError, or a broken header
+                        raise ExtractError(
+                            f"{item['topic']}: a message is not a {item['message']} (offset {message.offset}): {exc}"
+                        ) from None
+                    if record is not None:
+                        writer.add(record)
+                    continue
                 try:
                     record = json.loads(message.value)
                 except (TypeError, ValueError):
@@ -742,6 +929,9 @@ def _resolve(settings: dict[str, Any], here: Path | None) -> dict[str, Any]:
     for key in ("location", "proto"):
         if key in c:
             c[key] = local(c[key])
+    for item in [*c.get("messages", []), *c.get("topics", [])]:
+        if item.get("proto"):
+            item["proto"] = local(item["proto"])
     return settings
 
 

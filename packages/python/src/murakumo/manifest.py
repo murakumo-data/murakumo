@@ -277,32 +277,53 @@ class DatabaseConnection(Section):
     tables: list[Query] = Field(default_factory=list)
 
 
+class AwsSignIn(Section):
+    """How a source signs in to AWS (its S3 folder, its MSK cluster): only names of variables in
+    .env, and what is shared. Without one, whatever the machine is signed in with is used."""
+
+    auth: str = Field(default="profile", pattern="^(profile|keys|default)$")
+    profile_env: str | None = None
+    access_key_id_env: str | None = None
+    secret_access_key_env: str | None = None
+    session_token_env: str | None = None
+    region: str | None = None
+    role_arn: str | None = None
+
+
 class FilesConnection(Section):
     kind: Literal["files"] = "files"
     location: str  # a folder, or s3://bucket/prefix
     files: list[FileSet] = Field(default_factory=list)
+    aws: AwsSignIn | None = None
 
 
 class Message(Section):
     """A protobuf message type whose messages become one raw table."""
 
     table: Name
-    message: str  # the message's name in the .proto file
+    message: str | None = None  # the message's name in the .proto file; default: the table's
     pattern: str  # where files of length-delimited messages arrive: events/orders_*.bin
+    proto: str | None = None  # this message's .proto file, when not the connection's
+    variant: str | None = None  # of an envelope, the oneof choice this table keeps
 
 
 class ProtobufConnection(Section):
     kind: Literal["protobuf"] = "protobuf"
-    proto: str  # the .proto file, relative to the project
+    proto: str | None = None  # the .proto file, relative to the project; or one per message
     location: str  # a folder, or s3://bucket/prefix, where the message files arrive
     messages: list[Message] = Field(default_factory=list)
+    aws: AwsSignIn | None = None
 
 
 class Topic(Section):
-    """A Kafka topic whose messages (JSON objects) become one raw table."""
+    """A Kafka topic whose messages become one raw table: JSON objects, or protobuf messages when the
+    table (or this) names a .proto file."""
 
     table: Name
     topic: str
+    proto: str | None = None  # the .proto file; default: the one the table was imported from
+    message: str | None = None
+    variant: str | None = None
 
 
 class KafkaConnection(Section):
@@ -311,11 +332,13 @@ class KafkaConnection(Section):
     kind: Literal["kafka"] = "kafka"
     bootstrap_servers: str  # host:port, comma-separated
     security_protocol: str = Field(default="PLAINTEXT", pattern="^(PLAINTEXT|SSL|SASL_PLAINTEXT|SASL_SSL)$")
-    sasl_mechanism: str | None = Field(default=None, pattern="^(PLAIN|SCRAM-SHA-256|SCRAM-SHA-512)$")
+    sasl_mechanism: str | None = Field(default=None, pattern="^(PLAIN|SCRAM-SHA-256|SCRAM-SHA-512|AWS_MSK_IAM)$")
+    region: str | None = None  # Amazon MSK with IAM: the cluster's region
     username_env: str | None = None
     password_env: str | None = None
     group: str | None = None  # the consumer group; default murakumo-<source>
     topics: list[Topic] = Field(default_factory=list)
+    aws: AwsSignIn | None = None  # Amazon MSK with IAM
 
 
 Connection = Annotated[

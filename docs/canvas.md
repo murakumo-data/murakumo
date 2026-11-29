@@ -185,11 +185,17 @@ wrong (problems always show), and every setting is a click away.
   tables follow), set its owner, or remove one no table uses. The eye beside it shades an area,
   with the domain's name and owner, behind each domain's tables. An entity's domain is picked from a list
   in the inspector. Each domain becomes a dbt group; see [generating](generating.md#domains).
+- **Unpack a JSON column.** Click a raw table's JSON column, then **Unpack into columns…**: its
+  keys are read from the loaded data, each with a column name, type and example; the ones you tick
+  become columns of the staging view (marked `{}` on the canvas), usable as keys and in
+  relationships. See [the model](model.md#unpacking-a-json-column).
 - **Add and import sources.** **Sources** lists the sources, with where each is read from and how
-  many tables it has. **+ Add source** declares a new one in `murakumo.yaml`: a database by the
-  name of an environment variable that holds its connection string (the string itself never goes
-  into a file), Snowflake by its database name (the rest comes from the `SNOWFLAKE_*` variables),
-  or a data dictionary, data file or OpenAPI spec by its path or URL. **Browse tables** connects
+  many tables it has. **+ Add source** declares a new one in `murakumo.yaml`: Snowflake,
+  PostgreSQL, Redshift, BigQuery or Databricks by signing in, as in any client for it (your user
+  and secrets go in `.env`, never the shell's variables; **Sign-in** changes them later; see
+  [importing](importing.md#signing-in-from-the-canvas)); another database by the name of an
+  environment variable that holds its connection string; or a data dictionary, data file,
+  OpenAPI spec or .proto files by its path or URL. **Browse tables** connects
   to a database source and lists its schemas, tables and columns, read from the catalogue, never
   the rows; tick the tables you want (tables already in the model start ticked), **Preview
   import** shows what would be added, changed or removed, and **Import into the model** saves it.

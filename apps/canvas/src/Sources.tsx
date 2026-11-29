@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { api, ApiError, type BrowseSchema, type Connection, type ImportReport, type SourceInfo, type State } from './api'
 import { UploadButton } from './Build'
 import { ConnectionEditor } from './Connection'
+import { SignIn } from './SignIn'
 
 type Run = (action: () => Promise<State>) => Promise<boolean>
 
@@ -16,17 +17,16 @@ const KINDS: { value: string; label: string; placeholder: string; help: string }
     placeholder: '',
     help: 'Next you choose what it is: Microsoft Dynamics 365, another API, a database or files. Its tables are made from what comes back.',
   },
+  { value: 'snowflake', label: 'Snowflake', placeholder: '', help: 'Next you sign in: account, user and password (or key pair, or SSO).' },
+  { value: 'postgres', label: 'PostgreSQL', placeholder: '', help: 'Next you sign in: host, database, user and password.' },
+  { value: 'redshift', label: 'Amazon Redshift', placeholder: '', help: 'Next you sign in: the cluster or workgroup endpoint, user and password.' },
+  { value: 'bigquery', label: 'Google BigQuery', placeholder: '', help: 'Next you sign in: the project, with gcloud or a service account key.' },
+  { value: 'databricks', label: 'Databricks', placeholder: '', help: 'Next you sign in: a SQL warehouse’s hostname and HTTP path, and a token.' },
   {
     value: 'database',
-    label: 'Import a database’s tables (PostgreSQL, DuckDB)',
+    label: 'Another database, by a connection string (DuckDB…)',
     placeholder: 'CRM_DB_URL',
     help: 'The name of an environment variable that holds the connection string. The string itself never goes into murakumo.yaml.',
-  },
-  {
-    value: 'snowflake',
-    label: 'Snowflake',
-    placeholder: 'COMMERCE',
-    help: 'The database name. The account, user and key come from the SNOWFLAKE_* environment variables.',
   },
   { value: 'csv', label: 'Data dictionary (CSV)', placeholder: 'dictionaries/erp.csv', help: 'One row per column.' },
   { value: 'excel', label: 'Data dictionary (Excel)', placeholder: 'dictionaries/erp.xlsx', help: 'One row per column.' },
@@ -37,16 +37,23 @@ const KINDS: { value: string; label: string; placeholder: string; help: string }
     help: 'Its columns and types become a table.',
   },
   { value: 'openapi', label: 'API (OpenAPI spec)', placeholder: 'specs/api.yaml or https://…', help: 'One table per object schema.' },
-
+  {
+    value: 'protobuf',
+    label: 'Protobuf (.proto)',
+    placeholder: 'protos/ or protos/orders.proto',
+    help: 'One table per message type, in a .proto file or a folder of them; an envelope’s oneof becomes a table per choice. Then add a Kafka or files connection to fetch them.',
+  },
 ]
 
-const browsable = (s: SourceInfo) => s.kind === 'database' || s.kind === 'snowflake'
+const SIGNIN = ['snowflake', 'postgres', 'redshift', 'bigquery', 'databricks']
+const browsable = (s: SourceInfo) => s.kind === 'database' || SIGNIN.includes(s.kind ?? '')
 
 type View =
   | { kind: 'list' }
   | { kind: 'browse'; source: SourceInfo }
   | { kind: 'reimport'; source: SourceInfo }
   | { kind: 'connect'; name: string }
+  | { kind: 'signin'; name: string; as?: string }
 
 export function SourcesPanel({
   state,
@@ -82,6 +89,22 @@ export function SourcesPanel({
         startJob={startJob}
         onBack={() => setView({ kind: 'list' })}
         onMessage={onMessage}
+      />
+    )
+  }
+
+  if (view.kind === 'signin') {
+    return (
+      <SignIn
+        key={`${view.name}-${view.as ?? ''}`}
+        source={view.name}
+        kind={view.as}
+        run={run}
+        onBack={() => setView({ kind: 'list' })}
+        onSignedIn={async () => {
+          const fresh = (await api.state()).sources.find((s) => s.name === view.name)
+          setView(fresh ? { kind: 'browse', source: fresh } : { kind: 'list' })
+        }}
       />
     )
   }
@@ -157,6 +180,11 @@ export function SourcesPanel({
                 <button className="button button--small" onClick={() => setView({ kind: 'connect', name: s.name })}>
                   {connections[s.name] ? 'Connection' : 'Connect…'}
                 </button>
+                {SIGNIN.includes(s.kind ?? '') && (
+                  <button className="button button--small" onClick={() => setView({ kind: 'signin', name: s.name })}>
+                    Sign-in
+                  </button>
+                )}
                 {s.from &&
                   (browsable(s) ? (
                     <button className="button button--small" onClick={() => setView({ kind: 'browse', source: s })}>
@@ -181,6 +209,10 @@ export function SourcesPanel({
               setAdding(false)
               setView({ kind: 'connect', name })
             }}
+            onSignIn={(name, as) => {
+              setAdding(false)
+              setView({ kind: 'signin', name, as })
+            }}
           />
         ) : (
           <button className="button button--small" onClick={() => setAdding(true)}>
@@ -191,7 +223,17 @@ export function SourcesPanel({
   )
 }
 
-function AddSource({ run, onDone, onConnect }: { run: Run; onDone: () => void; onConnect: (name: string) => void }) {
+function AddSource({
+  run,
+  onDone,
+  onConnect,
+  onSignIn,
+}: {
+  run: Run
+  onDone: () => void
+  onConnect: (name: string) => void
+  onSignIn: (name: string, kind: string) => void
+}) {
   const [draft, setDraft] = useState({ name: '', kind: 'connect', location: '' })
   const kind = KINDS.find((k) => k.value === draft.kind)!
   return (
@@ -199,7 +241,9 @@ function AddSource({ run, onDone, onConnect }: { run: Run; onDone: () => void; o
       className="sources__add"
       onSubmit={async (e) => {
         e.preventDefault()
-        if (draft.kind === 'connect') return onConnect(draft.name.trim().toLowerCase().replace(/[^a-z0-9_]+/g, '_'))
+        const name = draft.name.trim().toLowerCase().replace(/[^a-z0-9_]+/g, '_')
+        if (draft.kind === 'connect') return onConnect(name)
+        if (SIGNIN.includes(draft.kind)) return onSignIn(name, draft.kind)
         if (await run(() => api.addSource({ ...draft, name: draft.name.trim(), location: draft.location.trim() }))) onDone()
       }}
     >
@@ -224,9 +268,9 @@ function AddSource({ run, onDone, onConnect }: { run: Run; onDone: () => void; o
           ))}
         </select>
       </label>
-      {draft.kind !== 'connect' && (
+      {draft.kind !== 'connect' && !SIGNIN.includes(draft.kind) && (
         <label className="row">
-          <span className="row__label">{draft.kind === 'database' ? 'Variable' : draft.kind === 'snowflake' ? 'Database' : 'Path or URL'}</span>
+          <span className="row__label">{draft.kind === 'database' ? 'Variable' : 'Path or URL'}</span>
           <input
             className="input"
             placeholder={kind.placeholder}
@@ -257,7 +301,7 @@ function AddSource({ run, onDone, onConnect }: { run: Run; onDone: () => void; o
           Cancel
         </button>
         <button type="submit" className="button button--small button--primary" disabled={!draft.name.trim()}>
-          {draft.kind === 'connect' ? 'Next: its connection' : 'Add source'}
+          {draft.kind === 'connect' ? 'Next: its connection' : SIGNIN.includes(draft.kind) ? 'Next: sign in' : 'Add source'}
         </button>
       </div>
     </form>
@@ -318,7 +362,7 @@ function Browser({ source, run, onBack, onMessage }: BrowserProps) {
         <>
           <p className="muted small">
             Reads the database's catalogue (schemas, tables, columns and keys), not its rows. It connects with the
-            credentials in your environment.
+            {SIGNIN.includes(source.kind ?? '') ? 'sign-in you gave it.' : 'credentials in your environment.'}
           </p>
           <button className="button button--small button--primary" onClick={load} disabled={loading}>
             {loading ? 'Connecting…' : 'Connect and list tables'}

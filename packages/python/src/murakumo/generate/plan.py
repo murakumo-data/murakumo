@@ -235,6 +235,11 @@ class Planner:
         except sqlglot.errors.SqlglotError:
             return f"try_cast({sql} as {data_type})"
 
+    def try_cast_around(self, sql: str, data_type: str) -> str:
+        """``try_cast`` around SQL written for this warehouse already, left exactly as it is."""
+        hole = "murakumo_value_here"
+        return self.try_cast(hole, data_type).replace(hole, sql)
+
     # tests ------------------------------------------------------------------------------------
 
     def column_tests(self, entity: Entity, attribute: Attribute, column: str, history: bool = False) -> list[Test]:
@@ -353,10 +358,21 @@ class Planner:
             name = snake(attribute.name)
             data_type = self.physical(attribute)
             convert = self.try_cast if text and data_type != string else self.cast
+            read = f"{alias}.{self.quote(attribute.name)}"
+            if attribute.from_json is not None:
+                # Unpacked from a JSON column: read its value as text, then convert, null if it is not one
+                from murakumo.generate.json_fields import extract
+
+                holder = entity.attribute(attribute.from_json.column)
+                held = string if text or holder is None else self.physical(holder)
+                read = extract(
+                    f"{alias}.{self.quote(attribute.from_json.column)}", held, attribute.from_json, self.target.dialect
+                )
+                convert = (lambda sql, _t: sql) if data_type == string else self.try_cast_around
             columns.append(
                 Column(
                     name=name,
-                    sql=convert(f"{alias}.{self.quote(attribute.name)}", data_type),
+                    sql=convert(read, data_type),
                     data_type=data_type,
                     description=attribute.description,
                     tests=self.column_tests(entity, attribute, name),
@@ -1097,7 +1113,9 @@ class Planner:
             if system and system.freshness:
                 freshness = freshness_config(system.freshness)
             tables = [
-                SourceTable(entity, [(self.quote(a.name), self.physical(a), a.description) for a in entity.attributes])
+                SourceTable(
+                    entity, [(self.quote(a.name), self.physical(a), a.description) for a in entity.stored_attributes]
+                )
                 for entity in sorted(by_source[name], key=lambda e: e.name.lower())
             ]
             self.plan.sources.append(
@@ -1242,4 +1260,4 @@ def freshness_config(freshness) -> dict | None:
 
 
 def _quoted_list(planner: Planner, entity: Entity) -> str:
-    return "[" + ", ".join(repr(planner.quote(a.name)) for a in entity.attributes) + "]"
+    return "[" + ", ".join(repr(planner.quote(a.name)) for a in entity.stored_attributes) + "]"

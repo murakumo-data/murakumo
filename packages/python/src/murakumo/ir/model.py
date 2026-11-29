@@ -213,6 +213,19 @@ def _shorthand_rule(value: Any) -> Any:
     return {"type": value} if isinstance(value, str) else value
 
 
+class FromJson(IRModel):
+    """A column unpacked from a JSON column of the same raw table, in its staging view. The raw
+    table keeps the JSON as it came; staging reads one value out of it.
+
+    ``path`` is the keys down to the value: ``[Loan Amount]``, or ``[customer, id]`` for nested
+    objects. For a list of name/value pairs (``[{"name": "Loan Amount", "value": 100}, ...]``),
+    ``pairs`` names the two fields, and ``path`` holds the one name to pick."""
+
+    column: Name
+    path: list[str] = Field(min_length=1)
+    pairs: list[str] | None = Field(default=None, min_length=2, max_length=2)  # [name field, value field]
+
+
 class Attribute(Node):
     """A column of an entity."""
 
@@ -230,6 +243,7 @@ class Attribute(Node):
     example: str | None = None
     business_term: str | None = None
     tests: list[QualityRule] = Field(default_factory=list)
+    from_json: FromJson | None = None  # unpacked in staging from a JSON column: not stored in raw
 
     @field_validator("type")
     @classmethod
@@ -398,6 +412,11 @@ class Entity(Node):
     @property
     def primary_key(self) -> list[Attribute]:
         return [a for a in self.attributes if a.key is KeyRole.PRIMARY]
+
+    @property
+    def stored_attributes(self) -> list[Attribute]:
+        """The columns the raw table itself holds: all but those staging unpacks from JSON."""
+        return [a for a in self.attributes if a.from_json is None]
 
 
 class JoinKey(IRModel):

@@ -11,7 +11,7 @@ Sources declared in ``murakumo.yaml`` with a ``from:`` line are imported by ``mu
 
     sources:
       - name: erp
-        from: csv:dictionaries/erp.csv       # csv: | excel: | introspect: | file: | openapi:
+        from: csv:dictionaries/erp.csv       # csv: | excel: | introspect: | file: | openapi: | protobuf:
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from pathlib import Path
 from murakumo.importers.base import MergeReport, SourceImport, merge
 from murakumo.manifest import SourceDeclaration
 
-SCHEMES = ("csv", "excel", "introspect", "file", "openapi")
+SCHEMES = ("csv", "excel", "introspect", "file", "openapi", "protobuf")
 
 
 def import_declared(declaration: SourceDeclaration, root: Path) -> list[SourceImport]:
@@ -30,6 +30,7 @@ def import_declared(declaration: SourceDeclaration, root: Path) -> list[SourceIm
     from murakumo.importers.database import introspect
     from murakumo.importers.dictionary import import_dictionary
     from murakumo.importers.files import import_file
+    from murakumo.importers.protobuf import import_proto
 
     if not declaration.from_:
         raise ValueError(f"source {declaration.name} has no from: line")
@@ -50,6 +51,8 @@ def import_declared(declaration: SourceDeclaration, root: Path) -> list[SourceIm
     elif scheme == "file":
         location = target if "://" in target else str(local(target))
         imports = [import_file(location, declaration.name)]
+    elif scheme == "protobuf":
+        imports = [import_proto(str(local(target)), declaration.name, root=root)]
     else:
         location = target if "://" in target else str(local(target))
         imports = [import_openapi(location, declaration.name)]

@@ -200,6 +200,19 @@ def check(project: Project) -> list[tuple[str, str, str]]:
         say("error", "stream", f"Snowpipe Streaming writes into Snowflake; the warehouse is {s['warehouse']}")
     if s["stream"] != "consumer" and not kafka:
         say("warning", "stream", "no source reads Kafka yet, so there is nothing to stream")
+    if s["stream"] != "consumer":
+        from murakumo.generate.ingestion import settings as source_settings
+
+        for d in kafka:
+            topics = source_settings(project, d)["connection"].get("topics", [])
+            protobuf = [t["table"] for t in topics if t.get("proto")]
+            if protobuf:
+                say(
+                    "error",
+                    "stream",
+                    f"{s['stream']} reads JSON messages; {', '.join(protobuf)} hold protobuf: "
+                    "use the consumer, which decodes them",
+                )
     lakehouse = project.manifest.targets.lakehouse
     if lakehouse is not None and lakehouse.table_format.value != "native":
         fmt = lakehouse.table_format.value

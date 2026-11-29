@@ -147,7 +147,7 @@ def render(project, engine: str) -> dict[str, str]:
                 "schema": group.schema,
                 "table": table.entity.name,
                 "source": group.name,
-                "columns": [a.name for a in table.entity.attributes],
+                "columns": [a.name for a in table.entity.stored_attributes],
             }
             for group in plan.sources
             for table in group.tables

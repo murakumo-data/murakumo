@@ -204,7 +204,7 @@ def add(
                 by_name.setdefault(extract.column_name(k), dynamics.labelled(k))
             elif "@" not in k:
                 by_name.setdefault(safe_name(k), k)
-        selected = [by_name[a.name] for a in entity.attributes if a.name in by_name]
+        selected = [by_name[a.name] for a in entity.stored_attributes if a.name in by_name]
         spec = dynamics.endpoint(entity_set or table, dynamics.WATERMARK in present)
         spec["table"] = table
         spec["params"] = {"$select": ",".join(sorted(dict.fromkeys(selected)))}

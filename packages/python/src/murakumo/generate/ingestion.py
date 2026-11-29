@@ -57,6 +57,18 @@ class Step:
     files: list[str] = field(default_factory=list)  # under generated/
 
 
+def requirements(project, declaration: SourceDeclaration) -> list[str]:
+    """The Python packages a source's extract needs."""
+    c = declaration.connection
+    needs = list(REQUIREMENTS[c.kind])  # type: ignore[union-attr]
+    if c.kind == "kafka":  # type: ignore[union-attr]
+        if any(t.get("proto") for t in settings(project, declaration)["connection"].get("topics", [])):
+            needs += REQUIREMENTS["protobuf"]
+        if c.sasl_mechanism == "AWS_MSK_IAM":  # type: ignore[union-attr]
+            needs.append("aws-msk-iam-sasl-signer-python>=1.0")
+    return needs
+
+
 def connected(project) -> list[SourceDeclaration]:
     return [d for d in project.manifest.sources if d.connection is not None]
 
@@ -69,6 +81,15 @@ def settings(project, declaration: SourceDeclaration) -> dict[str, Any]:
         if entity is not None and entity.watermark:
             watermarks[table] = entity.watermark
     connection = declaration.connection.model_dump(exclude_none=True)  # type: ignore[union-attr]
+    for item in [*connection.get("messages", []), *connection.get("topics", [])]:
+        # protobuf: the .proto file, message and envelope choice the table was imported from
+        entity = project.model.entity(item["table"])
+        found = (entity.properties or {}) if entity is not None else {}
+        for key in ("proto", "message", "variant"):
+            if not item.get(key) and found.get(key):
+                item[key] = found[key]
+        if connection["kind"] == "protobuf" and not item.get("message"):
+            raise ValueError(f"{declaration.name}: say which message {item['table']} holds, or import it from a .proto")
     for query in connection.get("tables", []):  # databases: the model's watermark unless one is given
         query.setdefault("incremental_column", watermarks.get(query["table"]))
         if query["incremental_column"] is None:
@@ -122,7 +143,7 @@ def _python(project, sources: list[SourceDeclaration]) -> dict[str, str]:
         files[f"ingestion/python/sources/{declaration.name}.json"] = (
             json.dumps(settings(project, declaration), indent=2) + "\n"
         )
-        needs += REQUIREMENTS[declaration.connection.kind]  # type: ignore[union-attr]
+        needs += requirements(project, declaration)
     if project.manifest.stack.landing.startswith("s3://") or any(
         "s3://" in getattr(d.connection, "location", "") for d in sources
     ):
@@ -270,9 +291,7 @@ sys.exit(0)
             command = {"Name": "pythonshell", "ScriptLocation": f"{scripts}/{script}", "PythonVersion": "3.9"}
             extra = {
                 "--extra-py-files": f"{scripts}/extract.py",
-                "--additional-python-modules": ",".join(
-                    REQUIREMENTS[declaration.connection.kind] or ["boto3"]  # type: ignore[union-attr]
-                ),
+                "--additional-python-modules": ",".join(requirements(project, declaration) or ["boto3"]),
             }
         definition = {
             "Name": job,
@@ -364,7 +383,7 @@ def _columns(plan: Plan, entity: Entity) -> list[tuple[str, str]]:
     """Each raw column and the value a COPY puts in it, from a JSON line ($1)."""
     text = plan.project.manifest.modelling.raw_columns == "text"
     pairs = []
-    for attribute in entity.attributes:
+    for attribute in entity.stored_attributes:
         physical = "VARCHAR" if text else plan.target.physical(attribute.logical_type)
         key = attribute.name.replace('"', '""')
         pairs.append((quote_identifier(attribute.name, "snowflake"), f'$1:"{key}"::{physical}'))
@@ -473,7 +492,7 @@ def _autoloader(project, plan: Plan, sources: list[SourceDeclaration]) -> dict[s
     tasks = []
     for declaration in sources:
         tables = [
-            {"table": t, "schema": raw[t][0], "columns": [a.name for a in raw[t][1].attributes]}
+            {"table": t, "schema": raw[t][0], "columns": [a.name for a in raw[t][1].stored_attributes]}
             for t in declaration.tables()
             if t in raw
         ]
@@ -553,7 +572,7 @@ def steps(project, plan: Plan) -> list[Step]:
     out: list[Step] = []
     secrets = sorted({v for d in sources for v in _secret_names(d)})
     if stack.extract != "none":
-        requirements = sorted({r for d in sources for r in REQUIREMENTS[d.connection.kind]})  # type: ignore[union-attr]
+        needed = sorted({r for d in sources for r in requirements(project, d)})
         out.append(
             Step(
                 "secrets",
@@ -569,7 +588,7 @@ def steps(project, plan: Plan) -> list[Step]:
                 "Fetch each source once, by hand",
                 f"Each run lands new data under {stack.landing}/<source>/<table>/ as JSON lines (or the files"
                 " as they are), and remembers where it got to, so the next run fetches only what is new.",
-                ([f"pip install {' '.join(requirements)}"] if requirements else [])
+                ([f"pip install {' '.join(needed)}"] if needed else [])
                 + [
                     f"python generated/ingestion/python/extract.py generated/ingestion/python/sources/{d.name}.json"
                     for d in sources

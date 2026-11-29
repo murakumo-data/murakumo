@@ -140,14 +140,14 @@ def _from_names(project: Project, skip: set[tuple[str, str]]) -> list[Suggestion
     entities = [e for e in project.model.entities if e.layer.value in LAYERS]
     keys: dict[str, list[tuple[Entity, str]]] = {}
     for entity in entities:
-        for attribute in entity.attributes:
+        for attribute in entity.stored_attributes:
             if _is_key(entity, attribute.name):
                 name = canonical(entity.name, attribute.name)
                 if name:
                     keys.setdefault(name, []).append((entity, attribute.name))
     found = []
     for entity in entities:
-        for attribute in entity.attributes:
+        for attribute in entity.stored_attributes:
             if (entity.name.lower(), attribute.name.lower()) in skip or _is_key(entity, attribute.name):
                 continue
             name = canonical(entity.name, attribute.name)

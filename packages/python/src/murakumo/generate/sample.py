@@ -198,7 +198,7 @@ def sample_rows(model: Model, entities: list[Entity], rows: int = 200, seed: int
                 parent = rng.choice(parents)
                 for key in rel.keys:
                     row.setdefault(key.from_, parent.get(key.to))
-            for attribute in entity.attributes:
+            for attribute in entity.stored_attributes:
                 if attribute.name in row:
                     continue
                 allowed = _allowed(attribute)

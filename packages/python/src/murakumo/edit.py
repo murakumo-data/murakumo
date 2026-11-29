@@ -179,6 +179,9 @@ def remove_column(project: Project, entity_name: str, name: str) -> Attribute:
     column = entity.attribute(name)
     if column is None:
         raise EditError(f"{entity.name} has no column {name!r}")
+    unpacked = [a.name for a in entity.attributes if a.from_json and a.from_json.column.lower() == column.name.lower()]
+    if unpacked:
+        raise EditError(f"{', '.join(unpacked)} are unpacked from {column.name}: remove them first")
     entity.attributes = [a for a in entity.attributes if a is not column]
     if entity.watermark == column.name:  # what said when a row changed is gone: new rows are by load time
         entity.watermark = None
@@ -449,6 +452,9 @@ def rename_column(project: Project, entity_name: str, name: str, new_name: str) 
         raise EditError(f"{entity.name} already has a column {new_name!r}")
     old = column.name
     column.name = new_name
+    for other in entity.attributes:  # columns unpacked from it read it by its new name
+        if other.from_json and other.from_json.column.lower() == old.lower():
+            other.from_json.column = new_name
 
     entity.grain = _rename_list(entity.grain, old, new_name)
     entity.cluster_by = _rename_list(entity.cluster_by, old, new_name)

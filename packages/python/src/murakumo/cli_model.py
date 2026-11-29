@@ -320,17 +320,20 @@ def import_openapi_command(
 
 @import_app.command("protobuf")
 def import_protobuf_command(
-    location: str = typer.Argument(..., help="Path of a .proto file."),
+    location: str = typer.Argument(..., help="Path of a .proto file, or a folder of them."),
     source: str = typer.Option(..., help="Name for this source."),
     only: list[str] = typer.Option(None, "--message", help="Only these message types. Repeat for several."),
     project_path: Path = ProjectOption,
     dry_run: bool = DryRunOption,
 ) -> None:
-    """Add one raw table per protobuf message type in a .proto file."""
+    """Add one raw table per protobuf message type in a .proto file (or every one in a folder); a
+    versioned envelope, a oneof of messages, becomes a table per choice."""
     from murakumo.importers.protobuf import import_proto
 
     project = open_project(project_path)
-    imports = _guarded(lambda: [import_proto(location, safe_name(source, "source"), only=only or None)])
+    imports = _guarded(
+        lambda: [import_proto(location, safe_name(source, "source"), only=only or None, root=project.root)]
+    )
     apply_imports(project, imports, dry_run, prune=False)
 
 

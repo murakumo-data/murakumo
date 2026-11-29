@@ -276,3 +276,234 @@ def test_ingest_then_load_then_build(tmp_path):
             con.close()
     finally:
         server.shutdown()
+
+
+ENVELOPE = """syntax = "proto3";
+package com.example.payment;
+import "google/protobuf/timestamp.proto";
+
+message PaymentEvent {
+  optional string idempotency_key = 1;
+  oneof body {
+    SettledV1 settled_v1 = 2;
+    FailedV1 failed_v1 = 3;
+  }
+  message SettledV1 {
+    string payment_id = 1;
+    google.protobuf.Timestamp settled_at = 2;
+    int64 amount = 3;
+  }
+  message FailedV1 {
+    string payment_id = 1;
+    string reason = 2;
+  }
+}
+"""
+
+
+def _landed(root: Path, source: str, table: str) -> list[dict]:
+    folder = root / "landing" / source / table
+    return [json.loads(line) for f in sorted(folder.glob("*.jsonl")) for line in f.read_text().splitlines()]
+
+
+def _payments(tmp_path: Path):
+    pytest.importorskip("google.protobuf")
+    pytest.importorskip("grpc_tools")
+    proto = tmp_path / "protos" / "payment_event.proto"
+    proto.parent.mkdir()
+    proto.write_text(ENVELOPE)
+    module = extract._messages_module(str(proto))
+    settled = module.PaymentEvent(idempotency_key="k1")
+    settled.settled_v1.payment_id = "p1"
+    settled.settled_v1.settled_at.FromJsonString("2026-11-01T09:30:00Z")
+    settled.settled_v1.amount = 1250
+    failed = module.PaymentEvent(idempotency_key="k2")
+    failed.failed_v1.payment_id = "p2"
+    failed.failed_v1.reason = "insufficient funds"
+    return settled.SerializeToString(), failed.SerializeToString()
+
+
+def _delimit(*messages: bytes) -> bytes:
+    out = b""
+    for m in messages:
+        size = len(m)
+        while True:
+            byte = size & 0x7F
+            size >>= 7
+            out += bytes([byte | (0x80 if size else 0)])
+            if not size:
+                break
+        out += m
+    return out
+
+
+def test_an_envelope_lands_each_choice_in_its_own_table(tmp_path):
+    settled, failed = _payments(tmp_path)
+    (tmp_path / "events").mkdir()
+    (tmp_path / "events" / "payments_1.bin").write_bytes(_delimit(settled, failed, settled))
+    settings = {
+        "source": "bank",
+        "landing": "landing",
+        "connection": {
+            "kind": "protobuf",
+            "location": "events",
+            "messages": [
+                {
+                    "table": table,
+                    "pattern": "payments_*.bin",
+                    "proto": "protos/payment_event.proto",
+                    "message": "PaymentEvent",
+                    "variant": table,
+                }
+                for table in ("settled_v1", "failed_v1")
+            ],
+        },
+    }
+    done = extract.run(settings, here=tmp_path)
+    assert done["settled_v1"][0] == 2 and done["failed_v1"][0] == 1
+    rows = _landed(tmp_path, "bank", "settled_v1")
+    assert rows[0] == {
+        "idempotency_key": "k1",
+        "payment_id": "p1",
+        "settled_at": "2026-11-01T09:30:00Z",
+        "amount": "1250",
+    }
+    assert _landed(tmp_path, "bank", "failed_v1") == [
+        {"idempotency_key": "k2", "payment_id": "p2", "reason": "insufficient funds"}
+    ]
+
+
+def test_schema_registry_headers_are_taken_off():
+    body = b"\x0a\x02p1"  # field 1, a 2-byte string
+    assert extract.unframe(body) == body
+    assert extract.unframe(b"\x00\x00\x00\x00\x07\x00" + body) == body  # Confluent, first message type
+    assert extract.unframe(b"\x00\x00\x00\x00\x07\x04\x02\x04" + body) == body  # Confluent, indexes [1, 2]
+    import zlib
+
+    assert extract.unframe(b"\x03\x00" + bytes(16) + body) == body  # AWS Glue, uncompressed
+    assert extract.unframe(b"\x03\x05" + bytes(16) + zlib.compress(body)) == body  # AWS Glue, zlib
+
+
+def test_kafka_topics_of_protobuf_are_decoded(tmp_path, monkeypatch):
+    settled, failed = _payments(tmp_path)
+
+    class Message:
+        def __init__(self, value: bytes, offset: int):
+            self.value, self.offset = value, offset
+
+    class Consumer:
+        committed = False
+
+        def subscribe(self, topics):
+            assert topics == ["payments"]
+
+        def __iter__(self):
+            framed = b"\x03\x00" + bytes(16) + settled  # through AWS Glue Schema Registry
+            return iter([Message(framed, 0), Message(failed, 1), Message(b"\x00\x00\x00\x00\x01\x00" + settled, 2)])
+
+        def commit(self):
+            Consumer.committed = True
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(extract, "kafka_consumer", lambda *a, **k: Consumer())
+    settings = {
+        "source": "bank",
+        "landing": "landing",
+        "connection": {
+            "kind": "kafka",
+            "bootstrap_servers": "b-1.msk:9098",
+            "topics": [
+                {
+                    "table": "settled_v1",
+                    "topic": "payments",
+                    "proto": "protos/payment_event.proto",
+                    "message": "PaymentEvent",
+                    "variant": "settled_v1",
+                }
+            ],
+        },
+    }
+    assert extract.run(settings, here=tmp_path)["settled_v1"][0] == 2
+    assert [r["payment_id"] for r in _landed(tmp_path, "bank", "settled_v1")] == ["p1", "p1"]
+    assert Consumer.committed
+
+
+def test_msk_iam_signs_in_with_an_aws_token(monkeypatch):
+    import sys
+    import types
+
+    signer = types.ModuleType("aws_msk_iam_sasl_signer")
+    signer.MSKAuthTokenProvider = types.SimpleNamespace(generate_auth_token=lambda region: (f"token-{region}", 0))
+    monkeypatch.setitem(sys.modules, "aws_msk_iam_sasl_signer", signer)
+    seen = {}
+    kafka = types.ModuleType("kafka")
+    kafka.KafkaConsumer = lambda **settings: seen.update(settings)
+    monkeypatch.setitem(sys.modules, "kafka", kafka)
+    extract.kafka_consumer(
+        {
+            "bootstrap_servers": "b-1.msk:9098",
+            "security_protocol": "SASL_SSL",
+            "sasl_mechanism": "AWS_MSK_IAM",
+            "region": "eu-west-2",
+        },
+        "murakumo-bank",
+    )
+    assert seen["sasl_mechanism"] == "OAUTHBEARER"
+    assert seen["sasl_oauth_token_provider"].token() == "token-eu-west-2"
+
+
+def test_protobuf_files_are_read_from_s3(tmp_path, monkeypatch):
+    import datetime
+    import io
+    import types
+
+    settled, failed = _payments(tmp_path)
+    objects = {"events/payments_1.bin": _delimit(settled, failed)}
+    seen = {}
+
+    class Client:
+        def get_paginator(self, _):
+            def paginate(Bucket, Prefix):
+                seen["bucket"] = Bucket
+                return [
+                    {
+                        "Contents": [
+                            {"Key": k, "Size": len(v), "LastModified": datetime.datetime(2026, 1, 1)}
+                            for k, v in objects.items()
+                        ]
+                    }
+                ]
+
+            return types.SimpleNamespace(paginate=paginate)
+
+        def get_object(self, Bucket, Key):
+            return {"Body": io.BytesIO(objects[Key])}
+
+    monkeypatch.setattr(
+        extract,
+        "aws_session",
+        lambda c: seen.update(aws=c.get("aws")) or types.SimpleNamespace(client=lambda _: Client()),
+    )
+    settings = {
+        "source": "bank",
+        "landing": "landing",
+        "connection": {
+            "kind": "protobuf",
+            "location": "s3://bank-events/events",
+            "aws": {"auth": "profile", "profile_env": "BANK_AWS_PROFILE"},
+            "messages": [
+                {
+                    "table": "failed_v1",
+                    "pattern": "payments_*.bin",
+                    "proto": "protos/payment_event.proto",
+                    "message": "PaymentEvent",
+                    "variant": "failed_v1",
+                }
+            ],
+        },
+    }
+    assert extract.run(settings, here=tmp_path)["failed_v1"][0] == 1
+    assert seen == {"bucket": "bank-events", "aws": {"auth": "profile", "profile_env": "BANK_AWS_PROFILE"}}
+    assert _landed(tmp_path, "bank", "failed_v1")[0]["reason"] == "insufficient funds"

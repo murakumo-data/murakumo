@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 
 import { clean, isDynamics, variableName } from './connection-names'
 import { api, type Connection, type DynamicsTable, type Job, type RequestResult, type SecretStatus, type State } from './api'
+import { SignIn, SavedBadge } from './SignIn'
 import { SourceTablePicker } from './SourceTables'
 
 type Run = (action: () => Promise<State>) => Promise<boolean>
@@ -32,7 +33,7 @@ const KINDS: { value: string; label: string; help: string }[] = [
   {
     value: 'kafka',
     label: 'Kafka',
-    help: 'Topics of JSON messages (Kafka, Redpanda, MSK, Confluent): each topic becomes a raw table. Stack → Streaming says what reads them.',
+    help: 'Topics of JSON or protobuf messages (Kafka, Redpanda, MSK, Confluent): each topic becomes a raw table. A table imported from a .proto file is decoded with it. Stack → Streaming says what reads them.',
   },
 ]
 
@@ -70,6 +71,7 @@ const LISTS: Record<string, { key: string; noun: string; fields: Field[] }> = {
     fields: [
       { key: 'table', label: 'Raw table', placeholder: 'e.g. orders' },
       { key: 'topic', label: 'Topic', placeholder: 'e.g. orders' },
+      { key: 'proto', label: '.proto file', placeholder: 'the table’s own (optional)' },
     ],
   },
   protobuf: {
@@ -77,7 +79,7 @@ const LISTS: Record<string, { key: string; noun: string; fields: Field[] }> = {
     noun: 'message type',
     fields: [
       { key: 'table', label: 'Raw table', placeholder: 'e.g. orders' },
-      { key: 'message', label: 'Message', placeholder: 'e.g. Order' },
+      { key: 'message', label: 'Message', placeholder: 'the table’s own, or e.g. Order' },
       { key: 'pattern', label: 'Files', placeholder: 'e.g. orders_*.bin' },
     ],
   },
@@ -105,13 +107,18 @@ const TOP: Record<string, Field[]> = {
   kafka: [
     { key: 'bootstrap_servers', label: 'Brokers', placeholder: 'e.g. localhost:19092', help: 'host:port, comma-separated.' },
     { key: 'security_protocol', label: 'Security', placeholder: 'PLAINTEXT, SSL, SASL_SSL or SASL_PLAINTEXT' },
-    { key: 'sasl_mechanism', label: 'SASL mechanism', placeholder: 'PLAIN, SCRAM-SHA-256 or SCRAM-SHA-512' },
+    {
+      key: 'sasl_mechanism',
+      label: 'SASL mechanism',
+      placeholder: 'PLAIN, SCRAM-SHA-256, SCRAM-SHA-512 or AWS_MSK_IAM',
+      help: 'AWS_MSK_IAM signs in to Amazon MSK with AWS: set how under AWS sign-in, once the connection is saved. No user or password.',
+    },
     { key: 'username_env', label: 'User', type: 'secret', what: 'kafka_user' },
     { key: 'password_env', label: 'Password', type: 'secret', what: 'kafka_password' },
     { key: 'group', label: 'Consumer group', placeholder: 'murakumo-<source> (the default)' },
   ],
   protobuf: [
-    { key: 'proto', label: '.proto file', placeholder: 'e.g. protos/orders.proto' },
+    { key: 'proto', label: '.proto file', placeholder: 'e.g. protos/orders.proto, or each table’s own' },
     { key: 'location', label: 'Messages arrive in', placeholder: 'e.g. events/ or s3://bucket/events' },
   ],
 }
@@ -414,14 +421,6 @@ function DynamicsConnect({
   )
 }
 
-function SavedBadge({ status }: { status?: SecretStatus }) {
-  if (!status?.set) return null
-  return (
-    <span className="badge badge--quiet" title={status.from === 'file' ? `Kept in .env as ${status.name}` : `Set in the environment as ${status.name}`}>
-      <Check size={11} /> {status.from === 'file' ? 'saved' : 'from the environment'}
-    </span>
-  )
-}
 
 /** What to do once a source has tables: fetch them and load them, then look, with what it does shown as it goes. */
 function NextSteps({
@@ -663,6 +662,23 @@ function ConnectionForm({
           </button>
         )}
       </div>
+      {initial && ['files', 'protobuf', 'kafka'].includes(kind) && (
+        <fieldset className="settings__group">
+          <legend>AWS sign-in</legend>
+          {kind === 'kafka' || text(connection.location).startsWith('s3://') ? (
+            <SignIn
+              key={`aws-${source}`}
+              source={source}
+              run={run}
+              embedded
+              load={() => api.awsForm(source)}
+              submit={(_kind, values) => api.awsSignIn(source, values)}
+            />
+          ) : (
+            <p className="muted small">Only for a folder in S3 (s3://bucket/prefix) or Amazon MSK.</p>
+          )}
+        </fieldset>
+      )}
       {saved && (kind !== 'rest' || fetched.length > 0) && <NextSteps source={source} tables={kind === 'rest' ? fetched : [source]} startJob={startJob} />}
     </>
   )

@@ -5551,3 +5551,16 @@ button.mapping__sources code {
   display: flex;
   gap: 6px;
 }
+
+/* Unpacking a JSON column into columns */
+.unpack__table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 12px; }
+.unpack__table th { text-align: left; font-weight: 500; color: var(--text-muted); padding: 4px 6px; border-bottom: 1px solid var(--border); }
+.unpack__table td { padding: 3px 6px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+.unpack__table td code { font-size: 11px; }
+.unpack__row--added { opacity: 0.6; }
+.unpack__shape { display: grid; gap: 4px; margin: 6px 0; }
+.unpack__add { display: flex; gap: 6px; margin-top: 6px; align-items: center; }
+.unpack__add .input { flex: 1; width: auto; }
+.unpack__add .button { flex: none; white-space: nowrap; }
+.unpack .input--small { min-width: 0; width: 100%; }
+.unpack { max-height: 85vh; overflow: auto; }

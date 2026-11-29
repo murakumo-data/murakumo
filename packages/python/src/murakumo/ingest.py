@@ -200,8 +200,11 @@ def test(project: Project, source: str) -> list[str]:
             if c.kind == "protobuf":
                 from murakumo.importers.protobuf import parse
 
-                messages = parse((project.root / c.proto).read_text(encoding="utf-8"))
-                lines.append(f"{c.proto}: {len(messages)} message type(s)")
+                for proto in sorted({m.proto or c.proto for m in c.messages if m.proto or c.proto}):
+                    if not (project.root / proto).is_file():
+                        raise ValueError(f"no .proto file at {proto}")
+                    messages = parse((project.root / proto).read_text(encoding="utf-8"))
+                    lines.append(f"{proto}: {len(messages)} message type(s)")
         elif c.kind == "kafka":
             consumer = extract.kafka_consumer(c.model_dump(exclude_none=True), f"murakumo-{declaration.name}-test")
             try:

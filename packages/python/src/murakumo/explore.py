@@ -426,7 +426,7 @@ def suggested(project: Project, entity_name: str, environment: str | None = None
         raise ExploreError(f"no table {entity_name!r} in the model")
     q = places.quote
     rel = located.relation
-    columns = entity.attributes
+    columns = entity.stored_attributes if located.layer == "raw" else entity.attributes
     keys = [c for c in columns if c.key is KeyRole.PRIMARY] or [c for c in columns if c.name in entity.grain]
     dates = [c for c in columns if _family(c) in ("date", "timestamp")]
     categories = [

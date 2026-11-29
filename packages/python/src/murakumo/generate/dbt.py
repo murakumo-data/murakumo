@@ -248,7 +248,7 @@ def _sources(group, plan: Plan | None = None) -> dict:
             entry["quoting"] = {"identifier": True}
         columns = []
         text = plan is not None and plan.project.manifest.modelling.raw_columns == "text"
-        for attribute in table.entity.attributes:
+        for attribute in table.entity.stored_attributes:
             column: dict[str, Any] = {"name": attribute.name}
             if attribute.description:
                 column["description"] = attribute.description

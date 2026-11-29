@@ -45,7 +45,12 @@ export type Attribute = {
   classification: string | null
   example?: string | null
   tests?: QualityRule[]
+  from_json?: FromJson | null // unpacked from a JSON column, in staging: not stored in raw
 }
+
+export type FromJson = { column: string; path: string[]; pairs: [string, string] | null }
+export type JsonKey = { path: string[]; name: string; type: string; filled: number; examples: string[]; added: string | null }
+export type JsonKeys = { shape: 'object' | 'pairs'; pairs: [string, string] | null; rows: number; keys: JsonKey[] }
 
 export type Mapping = { target: string; sources: string[]; expression: string | null }
 
@@ -262,6 +267,29 @@ export type StackInfo = {
   state?: State
 }
 export type SecretStatus = { name: string; set: boolean; from: 'file' | 'environment' | null }
+export type SignInField = {
+  key: string
+  label: string
+  placeholder: string
+  help: string | null
+  kept: 'shared' | 'yours' | 'secret' // murakumo.yaml, or this project's .env
+  required: boolean
+  choices: [string, string][] | null
+  when: Record<string, string[]> | null
+  default: string
+}
+export type SignInForm = {
+  kind: string
+  label: string
+  help: string
+  fields: SignInField[]
+  values: Record<string, string>
+  secrets: Record<string, SecretStatus>
+  signed_in: boolean
+  from_environment: boolean // set up before, signing in with the usual environment variables
+  extra: string
+}
+export type SignedIn = { user: string; role?: string; warehouse?: string | null; database: string; schemas: string[] }
 export type DynamicsTable = { entity_set: string; logical_name: string | null; label: string; custom: boolean; table: string }
 export type DynamicsMade = { table: string; entity_set: string; columns?: number; added?: boolean; watermark?: boolean; error?: string }
 export type SourceTable = {
@@ -853,6 +881,14 @@ export const api = {
 
   addRelationship: (body: { from: string; to: string; keys: JoinKey[]; cardinality?: string }) =>
     request<State>('POST', '/relationships', body),
+  jsonKeys: (entity: string, column: string) =>
+    request<JsonKeys>('GET', `/entities/${encodeURIComponent(entity)}/columns/${encodeURIComponent(column)}/json`, undefined, false),
+  unpack: (entity: string, column: string, keys: { path: string[]; name: string; type: string }[], pairs: [string, string] | null) =>
+    request<State & { added: string[] }>(
+      'POST',
+      `/entities/${encodeURIComponent(entity)}/columns/${encodeURIComponent(column)}/unpack`,
+      { keys, pairs },
+    ),
   suggestedRelationships: (entity?: string) =>
     request<Suggestions>('GET', `/relationships/suggested${entity ? `?entity=${encodeURIComponent(entity)}` : ''}`, undefined, false),
   addSuggested: (relationships: Pick<SuggestedRelationship, 'from_entity' | 'from_column' | 'to_entity' | 'to_column' | 'cardinality'>[]) =>
@@ -949,6 +985,18 @@ export const api = {
     ),
   connectDynamics: (source: string, body: { url: string; tenant: string; client_id?: string; client_secret?: string }) =>
     request<State & { tables: DynamicsTable[]; fetching: string[] }>('POST', `/sources/${encodeURIComponent(source)}/dynamics`, body),
+  signInForm: (source: string, kind?: string) =>
+    request<SignInForm>(
+      'GET',
+      `/sources/${encodeURIComponent(source)}/signin${kind ? `?kind=${encodeURIComponent(kind)}` : ''}`,
+      undefined,
+      false,
+    ),
+  awsForm: (source: string) => request<SignInForm>('GET', `/sources/${encodeURIComponent(source)}/aws`, undefined, false),
+  awsSignIn: (source: string, values: Record<string, string>) =>
+    request<State & { signed_in: SignedIn }>('POST', `/sources/${encodeURIComponent(source)}/aws`, { kind: 'aws', values }),
+  signIn: (source: string, kind: string, values: Record<string, string>) =>
+    request<State & { signed_in: SignedIn }>('POST', `/sources/${encodeURIComponent(source)}/signin`, { kind, values }),
   dynamicsTables: (source: string, tables: { entity_set: string; logical_name: string | null }[]) =>
     request<State & { made: DynamicsMade[] }>('POST', `/sources/${encodeURIComponent(source)}/dynamics/tables`, { tables }),
   pasteRequest: (source: string, text: string) =>

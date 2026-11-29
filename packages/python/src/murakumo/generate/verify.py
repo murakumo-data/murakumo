@@ -145,7 +145,7 @@ class DuckDBBackend:
         self.connection.execute(sql)
 
     def load_rows(self, schema: str, entity: Entity, rows: list[dict]) -> int:
-        columns = [a.name for a in entity.attributes]
+        columns = [a.name for a in entity.stored_attributes]
         names = ", ".join(quote_identifier(c, "duckdb") for c in columns)
         placeholders = ", ".join("?" for _ in columns)
         self.connection.executemany(
@@ -162,7 +162,7 @@ class DuckDBBackend:
         location = check_columns(entity, location)
         fmt = file_format(location)
         reader = READERS[fmt]
-        columns = ", ".join(quote_identifier(a.name, "duckdb") for a in entity.attributes)
+        columns = ", ".join(quote_identifier(a.name, "duckdb") for a in entity.stored_attributes)
         limit_sql = f" limit {int(limit)}" if limit else ""
         table = self.table(schema, entity)
         new = f"murakumo_new_{entity.name.lower()}"
@@ -170,7 +170,8 @@ class DuckDBBackend:
         rejects = f"murakumo_rejects_{entity.name.lower()}"
         duck = target_for(Warehouse.DUCKDB)
         types = ", ".join(
-            f"'{a.name}': '{'VARCHAR' if self.raw_text else duck.physical(a.logical_type)}'" for a in entity.attributes
+            f"'{a.name}': '{'VARCHAR' if self.raw_text else duck.physical(a.logical_type)}'"
+            for a in entity.stored_attributes
         )
         options = (
             f", types = {{{types}}}, store_rejects = true, rejects_table = '{rejects}', rejects_scan = '{rejects}_scan'"
@@ -235,7 +236,7 @@ class DuckDBBackend:
             return []
         duck = target_for(Warehouse.DUCKDB)
         added = []
-        for attribute in entity.attributes:
+        for attribute in entity.stored_attributes:
             if attribute.name.lower() not in have:
                 kind = "VARCHAR" if text else duck.physical(attribute.logical_type)
                 column = quote_identifier(attribute.name, "duckdb")
@@ -341,7 +342,7 @@ class SnowflakeBackend:
             cursor.close()
 
     def load_rows(self, schema: str, entity: Entity, rows: list[dict]) -> int:
-        names = [a.name for a in entity.attributes]
+        names = [a.name for a in entity.stored_attributes]
         path = self.folder / f"{schema}.{entity.name}.csv"
         with path.open("w", newline="", encoding="utf-8") as handle:
             writer = csv.writer(handle)
@@ -413,7 +414,7 @@ class SnowflakeBackend:
         if location.startswith("snowflake:"):
             source = location.removeprefix("snowflake:")
             table = self.table(schema, entity)
-            columns = ", ".join(quote_identifier(a.name, "snowflake") for a in entity.attributes)
+            columns = ", ".join(quote_identifier(a.name, "snowflake") for a in entity.stored_attributes)
             cursor = self.connection.cursor()
             try:
                 cursor.execute(
@@ -522,7 +523,7 @@ def check_columns(entity: Entity, location: str) -> str:
     except duckdb.Error as exc:
         raise LoadError(f"{entity.name}: cannot read {location}: {str(exc).splitlines()[0]}") from None
     present = {name.lower() for name in found}
-    absent = [a.name for a in entity.attributes if a.name.lower() not in present]
+    absent = [a.name for a in entity.stored_attributes if a.name.lower() not in present]
     empty = [n for n in absent if n.lower().endswith("_label") and n.lower()[: -len("_label")] in present]
     missing = [n for n in absent if n not in empty]
     if missing:
