@@ -16,6 +16,7 @@ export type EntityData = {
   labelColour?: string // the table's colour label, over its layer's colour
   labelName?: string
   stagingName?: string // a raw table's staging view
+  addedColumns?: string[] // the columns Murakumo adds to it itself
   linked?: Set<string> // column ids joined by the selected or hovered relationship
   domainColour?: string // when the canvas shows domains
   lineage?: Map<string, 'focus' | 'up' | 'down'> // column ids in the lineage being shown
@@ -137,6 +138,18 @@ export function EntityNode({ data, selected }: NodeProps<EntityNodeType>) {
             )
           })}
         </ul>
+      )}
+      {view === 'all' && data.addedColumns && data.addedColumns.length > 0 && columns.length > 0 && (
+        <p
+          className="entity__added"
+          title={
+            entity.layer === 'raw'
+              ? 'Added by Murakumo: when each row was loaded and by which run; its staging view adds which source it came from and a hash of its values.'
+              : 'Added by Murakumo: when its source row was loaded, and when this row was built. Rename them with conventions.audit_names.'
+          }
+        >
+          + {data.addedColumns.join(', ')}
+        </p>
       )}
       {entity.attributes.length === 0 && view !== 'names' && view !== 'descriptions' && (
         <p className="entity__empty">No columns yet</p>

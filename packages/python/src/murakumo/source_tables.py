@@ -9,6 +9,7 @@ columns become the raw table. For Dynamics, only those columns are fetched too (
 from __future__ import annotations
 
 import json
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -70,6 +71,39 @@ def available(project: Project, source: str) -> list[dict[str, Any]]:
     ]
 
 
+def _landed_files(folder: Path) -> list[dict[str, Any]]:
+    """A sample of the rows in the newest files landed as they came (CSV, TSV, Parquet, JSON,
+    Excel), read with DuckDB, so a files source's columns can be picked like any other's."""
+    readers = {
+        ".csv": "read_csv_auto",
+        ".tsv": "read_csv_auto",
+        ".parquet": "read_parquet",
+        ".json": "read_json_auto",
+        ".ndjson": "read_json_auto",
+        ".xlsx": "read_xlsx",
+    }
+    files = sorted((p for p in folder.iterdir() if p.suffix.lower() in readers), key=lambda p: p.stat().st_mtime)
+    if not files:
+        return []
+    try:
+        import duckdb
+    except ImportError:
+        raise SourceTableError("reading landed files needs DuckDB: pip install 'murakumo[duckdb]'") from None
+    newest = files[-1]
+    connection = duckdb.connect()
+    try:
+        reader = readers[newest.suffix.lower()]
+        if reader == "read_xlsx":
+            connection.execute("install excel; load excel")
+        result = connection.execute(f"select * from {reader}(?) limit {SAMPLE_ROWS}", [str(newest)])
+        names = [d[0] for d in result.description]
+        return [dict(zip(names, row, strict=True)) for row in result.fetchall()]
+    except Exception as exc:  # noqa: BLE001 - a file DuckDB cannot read
+        raise SourceTableError(f"cannot read {newest.name}: {str(exc).splitlines()[0]}") from None
+    finally:
+        connection.close()
+
+
 def _records(project: Project, declaration, table: str, entity_set: str | None) -> list[dict[str, Any]]:
     """A sample of a table's records: from Dynamics itself, else what landed, else one request."""
     connection = _connection(declaration)
@@ -90,6 +124,10 @@ def _records(project: Project, declaration, table: str, entity_set: str | None) 
                         return records
     if records:
         return records
+    if folder.is_dir():  # files landed as they came: CSV, Parquet, JSON, Excel
+        records = _landed_files(folder)
+        if records:
+            return records
     endpoint = next((e for e in connection.get("endpoints", []) if e.get("table") == table), None)
     if endpoint is None:
         raise SourceTableError(f"nothing has landed for {table} yet: fetch {declaration.name} first")
@@ -152,6 +190,21 @@ def columns(project: Project, source: str, table: str, entity_set: str | None = 
     return {"table": table, "rows": len(records), "columns": found, "key": key, "watermark": watermark}
 
 
+@contextmanager
+def keeping_columns(project: Project, table: str):
+    """Adding columns from a sample keeps every column the table already has exactly as it is: its
+    type, whether it may be empty, its key, its description. A sample is not all of the data, and
+    what you set by hand wins. Only columns it did not have are added, after the others."""
+    existing = project.model.entity(table)
+    had = [a.model_copy(deep=True) for a in existing.attributes] if existing is not None else []
+    yield
+    entity = project.model.entity(table)
+    if entity is None or not had:
+        return
+    known = {a.name.lower() for a in had}
+    entity.attributes = had + [a for a in entity.attributes if a.name.lower() not in known]
+
+
 def add(
     project: Project,
     source: str,
@@ -183,15 +236,11 @@ def add(
         wanted = [c for c in (key, dynamics.WATERMARK) if c and c in present and c not in wanted] + wanted
     # Named as they land: a label is its column's name and _label.
     rows = [{extract.column_name(k) if dynamics.is_label(k) else k: r.get(k) for k in wanted} for r in records]
-    existing = project.model.entity(table)
-    had = list(existing.attributes) if existing is not None else []
-    report = merge(project, import_records(rows, safe_name(declaration.name, "source"), table))
+    with keeping_columns(project, table):  # columns it has stay exactly as you left them
+        report = merge(project, import_records(rows, safe_name(declaration.name, "source"), table))
     entity = project.model.entity(table)
     if entity is None:
         raise SourceTableError(f"{table} could not be made")
-    if had:  # adding columns keeps the ones the table has: the sample is not all of it
-        now = {a.name.lower(): a for a in entity.attributes}
-        entity.attributes = [now.pop(a.name.lower(), a) for a in had] + list(now.values())
     if is_dynamics:
         dynamics.shape(entity, entity_set or table, logical_name)
     new_connection = None
@@ -251,3 +300,71 @@ def fetched_columns(project: Project, table: str) -> tuple[str, dict[str, Any]] 
 
 
 __all__ = ["SourceTableError", "add", "available", "columns", "fetched_columns"]
+
+
+LANDED_ROWS = 200_000  # enough to see every kind of value a column takes, quickly
+
+
+def check_types(project: Project, table: str, apply: bool = False) -> list[dict[str, str]]:
+    """Each column whose type does not fit everything the table has landed, and the type that
+    does: read from every landed row (up to LANDED_ROWS), not a sample. Only ever widens a type
+    (date to string, bigint to double); with ``apply`` the model is changed. Columns you made
+    narrower by hand and the data fits are left alone."""
+    from murakumo.importers.api import _infer
+    from murakumo.ingest import landing_folder
+
+    entity = project.model.entity(table)
+    if entity is None or not entity.source:
+        raise SourceTableError(f"no raw table {table}")
+    folder = landing_folder(project, entity.source, entity.name)
+    if "://" in folder:
+        raise SourceTableError("checking types reads the landing area on this computer; it is in the cloud here")
+    values: dict[str, list[Any]] = {}
+    rows = 0
+    for path in sorted(Path(folder).glob("*.jsonl"), reverse=True):  # the newest first
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                record = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(record, dict):
+                continue
+            rows += 1
+            for key, value in record.items():
+                values.setdefault(extract.column_name(str(key)).lower(), []).append(None if value == "" else value)
+            if rows >= LANDED_ROWS:
+                break
+        if rows >= LANDED_ROWS:
+            break
+    if not rows:
+        raise SourceTableError(f"{table} has nothing landed yet: fetch it first")
+    widen_to = {
+        "bigint": {"double", "string"},
+        "integer": {"bigint", "double", "string"},
+        "double": {"string"},
+        "decimal": {"double", "string"},
+        "date": {"timestamp", "string"},
+        "timestamp": {"string"},
+        "boolean": {"string"},
+        "uuid": {"string"},
+    }
+    changes = []
+    for attribute in entity.stored_attributes:
+        seen = values.get(attribute.name.lower())
+        if not seen:
+            continue
+        fits = _infer(seen)
+        if fits == "json" and not any(isinstance(v, dict | list) for v in seen):
+            fits = "string"  # numbers mixed with words: text holds them all
+        have = attribute.type.split("(")[0]
+        family = attribute.logical_type.family
+        if fits == have or family in ("text", "json"):
+            continue
+        current = "date" if family == "date" else "timestamp" if family.startswith("timestamp") else have
+        if fits not in widen_to.get(current, set()):
+            continue
+        examples = [str(v) for v in seen if v is not None and _infer([v]) != current][:3]
+        changes.append({"column": attribute.name, "was": attribute.type, "now": fits, "because": ", ".join(examples)})
+        if apply:
+            attribute.type = fits
+    return changes

@@ -7,9 +7,11 @@ functions, so a change made on the canvas is exactly the change `murakumo add`, 
 
 ```bash
 pip install "murakumo[canvas]"
-murakumo canvas                 # in a project folder; opens http://127.0.0.1:8765
+murakumo canvas
 murakumo canvas path/to/project --port 9000 --no-open
 ```
+
+- `murakumo canvas`: in a project folder; opens http://127.0.0.1:8765
 
 ## Finding your way around
 
@@ -283,7 +285,8 @@ wrong (problems always show), and every setting is a click away.
   remove the rule. **Add rule** picks the column (or the whole table), the rule and its settings,
   and what a failure does. **Data contract** below sets its version, status and, on a raw table,
   whether a load that breaks it stops the build.
-- **Query** (the terminal icon) runs read-only SQL on any table at any stage: the source itself,
+- **Query** (the terminal icon) runs read-only SQL on any table at any stage (name a table of the
+  model without its schema, `from companies`, and it is found): the source itself,
   what landed, raw, staging, quarantine, marts, snapshots, the audit tables, the Iceberg catalog,
   and files anywhere (Parquet, CSV, JSON, Excel, Iceberg, Delta; local, S3, GCS, Azure). Click a
   table to preview it; Ctrl+Enter runs what you typed; results download as CSV. The inspector's
@@ -513,8 +516,10 @@ forwards `/api` to port 8765:
 
 ```bash
 cd packages/python && uv run murakumo canvas ../../examples/commerce --no-open
-cd apps/canvas && npm run dev        # http://localhost:5173
+cd apps/canvas && npm run dev
 ```
+
+- `cd apps/canvas && npm run dev`: http://localhost:5173
 
 `npm run build` writes `apps/canvas/dist`. `murakumo canvas` serves the copy built into the
 Python package, or `apps/canvas/dist` when it runs from the repository; building the package

@@ -362,6 +362,20 @@ class ContractTerms(IRModel):
     enforce: str = Field(default="block", pattern="^(block|warn)$")  # block: the build stops
 
 
+class Rows(IRModel):
+    """Which rows a modelled table keeps.
+
+    ``where``: conditions every row must meet, written like a calculated column's expression, over
+    the columns its mappings read (``companies.company_status = 'active'``).
+    ``one_per``: this table's columns, to keep one row for each of their values (a lookup from a
+    table with a row per company, say). Which row: the newest by ``latest_by`` (this table's
+    columns, newest first), or by when it was loaded."""
+
+    where: list[str] = Field(default_factory=list)
+    one_per: list[Name] = Field(default_factory=list)
+    latest_by: list[Name] = Field(default_factory=list)
+
+
 class Entity(Node):
     """A table in the logical model: a source table, a staging model, a dimension, a fact..."""
 
@@ -398,6 +412,10 @@ class Entity(Node):
     tags: list[str] = Field(default_factory=list)
     attributes: list[Attribute] = Field(default_factory=list)
     mappings: list[Mapping] = Field(default_factory=list)
+    rows: Rows | None = None  # which rows it keeps: conditions, and one row per key
+    # Built from a query instead of mappings: one SELECT in DuckDB's SQL over other tables by name,
+    # written for each warehouse, its columns the table's own.
+    sql: str | None = None
     tests: list[QualityRule] = Field(default_factory=list)
 
     @field_validator("tests", mode="before")

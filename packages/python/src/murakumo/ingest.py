@@ -118,6 +118,24 @@ def landing_folder(project: Project, source: str, table: str) -> str:
     return str((project.root / landing / source / table).resolve())
 
 
+def reference_files(project: Project) -> dict[str, str]:
+    """Raw tables read from one file of their own (a source whose from: line is file:PATH, with no
+    connection, as an uploaded reference CSV is): {table: path}, so building loads them too."""
+    data: dict[str, str] = {}
+    for declaration in project.manifest.sources:
+        line = declaration.from_ or ""
+        if declaration.connection is not None or not line.startswith("file:"):
+            continue
+        target = line.removeprefix("file:")
+        path = target if "://" in target else str((project.root / target).resolve())
+        if "://" not in target and not Path(path).exists():
+            continue
+        for entity in project.model.entities:
+            if (entity.source or "").lower() == declaration.name.lower() and entity.layer.value == "raw":
+                data[entity.name] = path
+    return data
+
+
 def landed(project: Project) -> dict[str, str]:
     """Each connected raw table with files landed, and where: {table: location} for --data.
 

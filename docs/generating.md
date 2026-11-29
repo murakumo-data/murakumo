@@ -1,20 +1,34 @@
 # Generating and verifying
 
 ```bash
-murakumo generate                        # write generated/: a dbt project and DDL
-murakumo generate --warehouse snowflake  # for another warehouse than the manifest's
-murakumo generate --check                # CI: fail if generated/ is out of date
-murakumo migrate                         # write the next migration for tables that keep data
-murakumo migrate --check                 # CI: fail if the model changed without a migration
-murakumo verify                          # build it on DuckDB and run every test, twice
-murakumo build                           # build it in the project's warehouse, and keep the tables
-murakumo build --schedule nightly        # only what one schedule refreshes
-murakumo export sql                      # the project as plain SQL scripts, without dbt
-murakumo docs                            # open the pipeline docs
-murakumo runs                            # the latest runs, loads and failed tests, from the audit tables
-murakumo backfill TABLE --from D --to D  # build a cumulative table day by day
-murakumo run --engine polars             # the same pipeline as Polars (or PySpark) jobs
+murakumo generate
+murakumo generate --warehouse snowflake
+murakumo generate --check
+murakumo migrate
+murakumo migrate --check
+murakumo verify
+murakumo build
+murakumo build --schedule nightly
+murakumo export sql
+murakumo docs
+murakumo runs
+murakumo backfill TABLE --from D --to D
+murakumo run --engine polars
 ```
+
+- `murakumo generate`: write generated/: a dbt project and DDL
+- `murakumo generate --warehouse snowflake`: for another warehouse than the manifest's
+- `murakumo generate --check`: CI: fail if generated/ is out of date
+- `murakumo migrate`: write the next migration for tables that keep data
+- `murakumo migrate --check`: CI: fail if the model changed without a migration
+- `murakumo verify`: build it on DuckDB and run every test, twice
+- `murakumo build`: build it in the project's warehouse, and keep the tables
+- `murakumo build --schedule nightly`: only what one schedule refreshes
+- `murakumo export sql`: the project as plain SQL scripts, without dbt
+- `murakumo docs`: open the pipeline docs
+- `murakumo runs`: the latest runs, loads and failed tests, from the audit tables
+- `murakumo backfill TABLE --from D --to D`: build a cumulative table day by day
+- `murakumo run --engine polars`: the same pipeline as Polars (or PySpark) jobs
 
 `generate` refuses to run while `murakumo validate` reports errors. Everything it writes goes under
 `generated/`; it never touches `model/`, `custom/` or anything else. It keeps a list of the files
@@ -140,8 +154,10 @@ on DuckDB, locally and with no warehouse, or on Snowflake with `--warehouse snow
 murakumo verify --rows 1000
 murakumo verify --data yellow_tripdata=local-data/tlc/yellow_tripdata_2024-01.parquet \
                 --data taxi_zone_lookup=local-data/tlc/taxi_zone_lookup.csv
-murakumo verify --keep build/    # keep the dbt project and verify.duckdb to look around
+murakumo verify --keep build/
 ```
+
+- `murakumo verify --keep build/`: keep the dbt project and verify.duckdb to look around
 
 With `--data`, a raw table is loaded from a real Parquet, CSV or JSON file (local or `https://`)
 instead, matching columns by name, or on Snowflake from a table (`snowflake:DB.SCHEMA.TABLE`);
@@ -172,13 +188,19 @@ keeps every table:
    [working as a team](teamwork.md)).
 
 ```bash
-murakumo build --sample 200        # try it out with made-up rows
+murakumo build --sample 200
 murakumo build --data yellow_tripdata=data/yellow_tripdata_2024-01.parquet
-murakumo build --data yellow_tripdata=landing/trips/          # every new file in a folder
-murakumo build --data 'yellow_tripdata=landing/trips_*.csv'   # or matching a pattern
-murakumo build --env prod          # the prod environment: its database and schemas
-murakumo build                     # rebuild the models on whatever has landed
+murakumo build --data yellow_tripdata=landing/trips/
+murakumo build --data 'yellow_tripdata=landing/trips_*.csv'
+murakumo build --env prod
+murakumo build
 ```
+
+- `murakumo build --sample 200`: try it out with made-up rows
+- `murakumo build --data yellow_tripdata=landing/trips/`: every new file in a folder
+- `murakumo build --data 'yellow_tripdata=landing/trips_*.csv'`: or matching a pattern
+- `murakumo build --env prod`: the prod environment: its database and schemas
+- `murakumo build`: rebuild the models on whatever has landed
 
 ### Loading only new data
 
@@ -253,10 +275,13 @@ rows by key, closing changed versions), run every test, and record each run in `
 as the dbt project does in the warehouse.
 
 ```bash
-murakumo run --engine polars --sample 200          # on made-up rows
-murakumo run --engine pyspark                      # raw tables from the project's DuckDB file
+murakumo run --engine polars --sample 200
+murakumo run --engine pyspark
 murakumo run --engine pyspark --data orders=orders.parquet --schedule nightly --run-date 2024-01-31
 ```
+
+- `murakumo run --engine polars --sample 200`: on made-up rows
+- `murakumo run --engine pyspark`: raw tables from the project's DuckDB file
 
 `murakumo run` writes the pipeline to a temporary folder and runs it in its own environment (from
 its `requirements.txt`, with uv), so Murakumo itself does not need Spark. PySpark 3.5 needs Java 17

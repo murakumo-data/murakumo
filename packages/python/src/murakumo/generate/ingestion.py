@@ -61,6 +61,10 @@ def requirements(project, declaration: SourceDeclaration) -> list[str]:
     """The Python packages a source's extract needs."""
     c = declaration.connection
     needs = list(REQUIREMENTS[c.kind])  # type: ignore[union-attr]
+    if c.kind in ("files", "sftp") and any(  # type: ignore[union-attr]
+        (f.format == "yaml" or f.pattern.lower().endswith((".yml", ".yaml"))) for f in getattr(c, "files", None) or []
+    ):
+        needs.append("pyyaml>=6")
     if c.kind == "kafka":  # type: ignore[union-attr]
         if any(t.get("proto") for t in settings(project, declaration)["connection"].get("topics", [])):
             needs += REQUIREMENTS["protobuf"]

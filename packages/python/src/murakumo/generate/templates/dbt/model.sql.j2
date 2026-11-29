@@ -14,10 +14,24 @@ with {{ model.alias }} as (
 
 ){% endfor %}
 
+{%- set one_per = model.extra.get('one_per') %}
+{%- if one_per %},
+
+-- One row for each {{ one_per['keys'] | join(', ') }}: the first by {{ one_per['order'] | join(', ') }}.
+ranked as (
+
+select
+{%- for column in model.columns %}
+    {{ column.sql }} as {{ quote(column.name) }},
+{%- endfor %}
+    row_number() over (partition by {{ one_per['keys'] | join(', ') }} order by {{ one_per['order'] | join(', ') }}) as murakumo_row
+{%- else %}
+
 select
 {%- for column in model.columns %}
     {{ column.sql }} as {{ quote(column.name) }}{{ "," if not loop.last }}
 {%- endfor %}
+{%- endif %}
 from {{ model.alias }}
 {%- for join in model.joins %}
 left join {{ join.alias }}
@@ -30,6 +44,17 @@ where {{ model.where }}
 {{ '{%' }} if is_incremental() {{ '%}' }}
 {{ 'and' if model.where else 'where' }} {{ model.incremental_filter }}
 {{ '{%' }} endif {{ '%}' }}
+{%- endif %}
+{%- if one_per %}
+
+)
+
+select
+{%- for column in one_per['columns'] %}
+    {{ column }}{{ "," if not loop.last }}
+{%- endfor %}
+from ranked
+where murakumo_row = 1
 {%- endif %}
 {%- if model.extra.get('unknown') %}
 

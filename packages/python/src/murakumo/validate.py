@@ -13,6 +13,8 @@ from collections import Counter
 from collections.abc import Iterable
 from pathlib import Path
 
+import sqlglot
+
 from murakumo.diagnostics import Diagnostic, error, warning
 from murakumo.ir.model import (
     Cardinality,
@@ -225,13 +227,10 @@ def validate_project(project: Project) -> list[Diagnostic]:
         }.get(rel.cardinality)
         if one_side is not None:
             keys = {(k.to if one_side is target else k.from_).lower() for k in rel.keys}
-            identifying = {a.name.lower() for a in one_side.attributes if a.key in (KeyRole.PRIMARY, KeyRole.NATURAL)}
             other = source if one_side is target else target
             other_keys = {(k.from_ if other is source else k.to).lower() for k in rel.keys}
-            other_identifying = {
-                a.name.lower() for a in other.attributes if a.key in (KeyRole.PRIMARY, KeyRole.NATURAL)
-            }
-            if (not identifying or not identifying <= keys) and other_identifying and other_identifying <= other_keys:
+            identifying = _joins_on_a_key(one_side, keys)
+            if not identifying and _joins_on_a_key(other, other_keys):
                 # The key is on the other side: the arrow points from the table that is pointed at.
                 mine = ", ".join(sorted(other_keys))
                 theirs = ", ".join(sorted(keys))
@@ -247,12 +246,12 @@ def validate_project(project: Project) -> list[Diagnostic]:
                         where,
                     )
                 )
-            elif not identifying or not identifying <= keys:
+            elif not identifying:
                 out.append(
                     warning(
                         "MK302",
                         f"the one side ({one_side.name}) is joined on {', '.join(sorted(keys))}, "
-                        "which is not its primary or natural key",
+                        "which is not one of its keys (primary, natural or surrogate)",
                         rel_file,
                         where,
                     )
@@ -346,6 +345,16 @@ def validate_project(project: Project) -> list[Diagnostic]:
             )
 
     return out
+
+
+def _joins_on_a_key(entity: Entity, columns: set[str]) -> bool:
+    """Whether ``columns`` include one of the table's keys in full: its primary key, its natural
+    key or its surrogate key (a Kimball dimension is joined on its surrogate key)."""
+    for role in (KeyRole.PRIMARY, KeyRole.NATURAL, KeyRole.SURROGATE):
+        key = {a.name.lower() for a in entity.attributes if a.key is role}
+        if key and key <= columns:
+            return True
+    return False
 
 
 def _check_quality(entity: Entity, file: Path | None, warehouse: str) -> list[Diagnostic]:
@@ -508,7 +517,7 @@ def _check_entity(
             )
         )
     if entity.history in (History.SCD2, History.SCD3, History.SCD4, History.SCD6) and not any(
-        a.key in (KeyRole.PRIMARY, KeyRole.NATURAL) for a in entity.attributes
+        a.key in (KeyRole.PRIMARY, KeyRole.NATURAL, KeyRole.SURROGATE) for a in entity.attributes
     ):
         out.append(warning("MK309", f"{entity.history} history needs a primary or natural key to track", file))
     for name in entity.tracked:
@@ -519,6 +528,25 @@ def _check_entity(
     if case == "snake" and entity.layer is not Layer.RAW and not SNAKE_CASE.match(entity.name):
         out.append(warning("MK307", f"entity name {entity.name!r} is not snake_case", file, "name"))
 
+    if (entity.rows or entity.sql) and entity.layer is Layer.RAW:
+        out.append(
+            error("MK334", "a raw table keeps every row it is sent: filter in a table built from it", file, "rows")
+        )
+    if entity.rows:
+        names = {a.name.lower() for a in entity.attributes}
+        for field_name in ("one_per", "latest_by"):
+            for name in getattr(entity.rows, field_name):
+                if name.lower() not in names:
+                    out.append(error("MK334", f"rows.{field_name}: {entity.name} has no column {name!r}", file, "rows"))
+        for text in entity.rows.where:
+            try:
+                sqlglot.parse_one(text, read="duckdb")
+            except sqlglot.errors.ParseError as exc:
+                out.append(
+                    error("MK334", f"rows.where: cannot read {text!r}: {str(exc).splitlines()[0]}", file, "rows")
+                )
+    if entity.sql and entity.mappings:
+        out.append(warning("MK335", "it is built from its sql, so its mappings are not used", file, "mappings"))
     for attribute in entity.attributes:
         where = f"attributes[{attribute.name}]"
         if attribute.from_json is not None:

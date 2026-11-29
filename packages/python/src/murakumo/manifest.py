@@ -6,6 +6,7 @@ Unknown keys are errors, so a typo such as ``orchestartor`` is caught by ``murak
 
 from __future__ import annotations
 
+import re
 from enum import StrEnum
 from typing import Annotated, Any, Literal
 
@@ -214,6 +215,16 @@ class Paging(Section):
     max_pages: int | None = Field(default=None, ge=1)  # a safety stop
 
 
+class ForEach(Section):
+    """Call an endpoint once per value of another table's column: its path has {column} in it,
+    such as /company/{company_number}/officers. The values are those the other table has landed."""
+
+    table: Name
+    column: str
+    as_: str | None = Field(default=None, alias="as")  # the column each record gets the value in; default: column
+    every_time: bool = False  # call it for every value each run, not only for values not fetched before
+
+
 class Endpoint(Section):
     """One request, whose records become one raw table."""
 
@@ -225,6 +236,8 @@ class Endpoint(Section):
     records: str | None = None  # where the list of records is in the response (data.items); default: all of it
     since_param: str | None = None  # incremental: this parameter gets the latest watermark already fetched
     since_format: str | None = None  # how the parameter is written, {since} being the watermark: modifiedon ge {since}
+    paging: Paging | None = None  # this endpoint's own paging, when it differs from the connection's
+    for_each: ForEach | None = None  # once per value of another table's column
 
 
 class RestConnection(Section):
@@ -249,7 +262,14 @@ class FileSet(Section):
 
     table: Name
     pattern: str  # a glob under the connection's path: trips_*.csv
-    format: str | None = Field(default=None, pattern="^(csv|tsv|json|jsonl|parquet|xlsx)$")  # default: by extension
+    format: str | None = Field(
+        default=None, pattern="^(csv|tsv|json|jsonl|parquet|xlsx|yaml)$"
+    )  # default: by extension
+    # YAML: where the rows are in the document (company_type), and, when they are a mapping of
+    # code to label rather than a list, the two columns they become
+    records: str | None = None
+    key_column: str = "code"
+    value_column: str = "label"
 
 
 class SftpConnection(Section):
@@ -399,6 +419,20 @@ class Conventions(Section):
     audit_columns: list[str] = Field(
         default_factory=lambda: ["_ingested_at", "_batch_id", "_source_system", "_record_hash", "_updated_at"]
     )
+    # The names of the two columns Murakumo adds to every modelled table, when not its own:
+    # {_loaded_at: LoadedAt, _updated_at: UpdatedAt}
+    audit_names: dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("audit_names")
+    @classmethod
+    def _only_modelled_columns(cls, value: dict[str, str]) -> dict[str, str]:
+        unknown = sorted(set(value) - {"_loaded_at", "_updated_at"})
+        if unknown:
+            raise ValueError(f"audit_names renames _loaded_at and _updated_at, not {', '.join(unknown)}")
+        for name in value.values():
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+                raise ValueError(f"{name!r} is not a column name")
+        return value
 
 
 class Streaming(Section):

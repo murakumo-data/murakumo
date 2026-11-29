@@ -215,6 +215,8 @@ ENTITY_FIELDS = {
     "row_access",
     "contract",
     "tests",
+    "rows",
+    "sql",
 }
 COLUMN_FIELDS = {
     "description",
@@ -291,10 +293,9 @@ def reverse_relationship(project: Project, id: UUID | str) -> Relationship:
     rel.from_, rel.to = rel.to, rel.from_
     rel.keys = [JoinKey.model_validate({"from": k.to, "to": k.from_}) for k in rel.keys]
     target = project.model.entity(rel.to)
-    keyed = {
-        a.name.lower() for a in (target.attributes if target else []) if a.key in (KeyRole.PRIMARY, KeyRole.NATURAL)
-    }
-    if keyed and keyed <= {k.to.lower() for k in rel.keys}:
+    from murakumo.validate import _joins_on_a_key
+
+    if target is not None and _joins_on_a_key(target, {k.to.lower() for k in rel.keys}):
         rel.cardinality = Cardinality.MANY_TO_ONE
     else:
         rel.cardinality = {

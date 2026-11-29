@@ -24,10 +24,12 @@ quality:
 
 ```bash
 pip install -r generated/quality/great_expectations/requirements.txt
-python generated/quality/great_expectations/run.py      # every table, or name some
+python generated/quality/great_expectations/run.py
 pip install -r generated/quality/soda/requirements.txt
 python generated/quality/soda/run.py
 ```
+
+- `python generated/quality/great_expectations/run.py`: every table, or name some
 
 They read the tables a build made, with the same environment variables as dbt. On DuckDB, Great
 Expectations reads each table into a dataframe (its DuckDB connector does not read schemas);
@@ -71,9 +73,11 @@ in the model gains what it lacks; where the contract and the model differ, it sa
 nothing.
 
 ```bash
-murakumo contract              # your own environment
+murakumo contract
 murakumo contract --env prod
 ```
+
+- `murakumo contract`: your own environment
 
 checks each raw table's latest load against its contract: every column it promises, of a type
 that can hold it; columns it does not promise; rows set aside by quarantine rules; the latest
@@ -124,10 +128,13 @@ built from it. Murakumo makes each step cheap.
 ### Load the raw tables only
 
 ```bash
-murakumo build --raw-only                 # create and load the raw tables, and stop: no dbt
-murakumo build --raw-only --sample 500    # made-up rows, to try the pipeline
+murakumo build --raw-only
+murakumo build --raw-only --sample 500
 murakumo build --raw-only --data orders=data/orders.parquet
 ```
+
+- `murakumo build --raw-only`: create and load the raw tables, and stop: no dbt
+- `murakumo build --raw-only --sample 500`: made-up rows, to try the pipeline
 
 It loads exactly as `murakumo build` would (the same `--data`, `--sample`, `--ingest`, `--env`
 and `--prefix`), and builds nothing after: no staging, no marts, no tests. dbt need not be
@@ -144,10 +151,14 @@ other warehouses list the tables.
 ### Preview a table before it is built
 
 ```bash
-murakumo preview fct_order_line           # 20 rows, on samples of its raw tables
-murakumo preview fct_order_line --full    # on every row, after saying what that reads
-murakumo preview fct_order_line --sql     # the query, to run elsewhere
+murakumo preview fct_order_line
+murakumo preview fct_order_line --full
+murakumo preview fct_order_line --sql
 ```
+
+- `murakumo preview fct_order_line`: 20 rows, on samples of its raw tables
+- `murakumo preview fct_order_line --full`: on every row, after saying what that reads
+- `murakumo preview fct_order_line --sql`: the query, to run elsewhere
 
 A preview runs the table's model as one query: the models it reads are folded in as CTEs, all the
 way down to the raw tables, so only those need be loaded. A history (SCD2) table, whose snapshot
@@ -191,11 +202,16 @@ only on what the one before could not rule out:
 | One value | Which id columns hold a given value: only columns of a type it can be and whose range reaches it, each searched until its first match | One query, never every column of every table |
 
 ```bash
-murakumo relations orders.o_custkey             # names and types: no query
-murakumo relations orders.o_custkey --check     # and compare the values, on samples
-murakumo relations orders.o_custkey --check --wide   # also ids with other names (slower)
-murakumo find 12345                              # where does this value appear?
+murakumo relations orders.o_custkey
+murakumo relations orders.o_custkey --check
+murakumo relations orders.o_custkey --check --wide
+murakumo find 12345
 ```
+
+- `murakumo relations orders.o_custkey`: names and types: no query
+- `murakumo relations orders.o_custkey --check`: and compare the values, on samples
+- `murakumo relations orders.o_custkey --check --wide`: also ids with other names (slower)
+- `murakumo find 12345`: where does this value appear?
 
 By default only the columns named like it, and those the model already joins it to, are
 compared. `--wide` adds every id column of a type that joins, whatever its name; small
@@ -213,10 +229,12 @@ Tests check the data against rules someone wrote. `murakumo monitor` checks what
 rule for, from what every run already records in the audit schema:
 
 ```bash
-murakumo monitor                  # your own environment
+murakumo monitor
 murakumo monitor --env prod
 murakumo monitor --env prod --notify
 ```
+
+- `murakumo monitor`: your own environment
 
 | Check | Reported when |
 | --- | --- |
@@ -252,8 +270,10 @@ get a message; `webhook` gets the findings as JSON. The address must be `https:/
 
 ```bash
 murakumo cost
-murakumo cost --env prod       # measure run times from prod's run log
+murakumo cost --env prod
 ```
+
+- `murakumo cost --env prod`: measure run times from prod's run log
 
 It multiplies how often each schedule runs in a month (from its cron time), how long a run takes
 (measured from the run log where runs are recorded, else assumed), and what the warehouse charges.
@@ -283,10 +303,13 @@ Purview and others read: an event per modelled table, with the tables it reads, 
 types, and for each column the columns it is made from (and the expression, when it is computed).
 
 ```bash
-murakumo catalog export -o lineage.jsonl          # one event per line
-murakumo catalog export --format json -o lineage.json   # a plain graph
+murakumo catalog export -o lineage.jsonl
+murakumo catalog export --format json -o lineage.json
 murakumo catalog send --url-env OPENLINEAGE_URL --key-env OPENLINEAGE_API_KEY
 ```
+
+- `murakumo catalog export -o lineage.jsonl`: one event per line
+- `murakumo catalog export --format json -o lineage.json`: a plain graph
 
 `send` posts each event to `<address>/api/v1/lineage`. A table has the same run id every time, so
 sending again updates the catalog. What is sent is metadata: names, types, descriptions.

@@ -41,6 +41,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 TIMEOUT_SECONDS = 60
 RETRIES = 4
@@ -141,6 +142,33 @@ class Landing:
             shutil.copyfile(local, folder / f".{name}.part")
             (folder / f".{name}.part").replace(folder / name)
         return self.path(table, name)
+
+    def values(self, table: str, column: str) -> list[Any]:
+        """The distinct values of one column in everything a table has landed (JSON lines), in the
+        order first seen: what an endpoint called once per row reads."""
+        seen: dict[str, Any] = {}
+
+        def take(text: str) -> None:
+            for line in text.splitlines():
+                try:
+                    record = json.loads(line)
+                except ValueError:
+                    continue
+                value = record.get(column) if isinstance(record, dict) else None
+                if value not in (None, ""):
+                    seen.setdefault(json.dumps(value, default=str), value)
+
+        if self.s3:
+            paginator = self.client.get_paginator("list_objects_v2")
+            for page in paginator.paginate(Bucket=self.bucket, Prefix=self._key(table) + "/"):
+                for item in page.get("Contents", []):
+                    if item["Key"].endswith((".jsonl", ".json")):
+                        body = self.client.get_object(Bucket=self.bucket, Key=item["Key"])["Body"].read()
+                        take(body.decode("utf-8", "replace"))
+        else:
+            for path in sorted(Path(self.path(table)).glob("*.jsonl")):
+                take(path.read_text(encoding="utf-8", errors="replace"))
+        return list(seen.values())
 
     def read_state(self) -> dict[str, Any]:
         try:
@@ -327,7 +355,9 @@ class Rest:
             headers["Authorization"] = "Bearer " + secret(self.auth.get("env"), "the token")
         elif kind == "basic":
             user = secret(self.auth.get("user_env"), "the user name")
-            password = secret(self.auth.get("password_env"), "the password")
+            # Some APIs sign in with a key as the user name and no password (Companies House)
+            name = self.auth.get("password_env")
+            password = os.environ.get(name, "") if name else ""
             headers["Authorization"] = "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()
         elif kind == "oauth2":
             headers["Authorization"] = "Bearer " + self._oauth_token()
@@ -371,7 +401,7 @@ class Rest:
 
     def pages(self, endpoint: dict[str, Any], since: Any = None, max_pages: int | None = None):
         """Each page's (status, headers, records, response), following the paging."""
-        p = self.paging
+        p = endpoint.get("paging") or self.paging  # an endpoint may page its own way
         kind = p.get("type", "none")
         url = self.c["base_url"].rstrip("/") + "/" + endpoint.get("path", "").lstrip("/")
         params = dict(endpoint.get("params") or {})
@@ -425,13 +455,43 @@ def _next_link(header: str) -> str | None:
 def extract_rest(settings: dict[str, Any], landing: Landing, state: dict[str, Any], only: str | None):
     rest = Rest(settings["connection"])
     done = {}
-    for endpoint in settings["connection"].get("endpoints") or []:
+    # Endpoints called once per row of another table run after the tables they read
+    for endpoint in sorted(settings["connection"].get("endpoints") or [], key=lambda e: bool(e.get("for_each"))):
         table = endpoint["table"]
         if only and table != only:
             continue
         watermark = (settings.get("watermarks") or {}).get(table)
         table_state = state.setdefault(table, {})
         writer, latest = Writer(landing, table), table_state.get("watermark")
+        each = endpoint.get("for_each")
+        if each:
+            # Once per value of another table's column: /company/{company_number}/officers. Only
+            # values not fetched before, unless it says to fetch them all every time.
+            done_before = set(table_state.get("done") or []) if not each.get("every_time") else set()
+            values = landing.values(each["table"], each["column"])
+            key = each.get("as") or each.get("as_") or each["column"]
+            fetched = []
+            for value in values:
+                mark = json.dumps(value, default=str)
+                if mark in done_before:
+                    continue
+                one = {
+                    **endpoint,
+                    "path": str(endpoint.get("path", "")).replace(
+                        "{" + each["column"] + "}", quote(str(value), safe="")
+                    ),
+                }
+                for _status, _headers, records, _data in rest.pages(one):
+                    for record in records:
+                        if isinstance(record, dict) and key not in record:
+                            record = {key: value, **record}  # which row it was fetched for
+                        writer.add(record)
+                fetched.append(mark)
+            if not each.get("every_time"):
+                table_state["done"] = sorted(done_before | set(fetched))
+            writer.flush()
+            done[table] = (writer.count, writer.files)
+            continue
         for _status, _headers, records, _data in rest.pages(endpoint, since=latest):
             for record in records:
                 writer.add(record)
@@ -504,10 +564,35 @@ def _list_s3(location: str, pattern: str, session=None):
     return client, bucket, prefix, found
 
 
-def _copy_new(table_state: dict[str, Any], found, fetch, landing: Landing, table: str) -> tuple[int, list[str]]:
-    """Copy the files not copied before (by name, size and time), oldest first."""
+def yaml_rows(text: str, fileset: dict[str, Any]) -> list[dict[str, Any]]:
+    """The rows in a YAML document: a list of mappings at ``records`` (a dotted path), or a mapping
+    of code to label there, as two columns."""
+    try:
+        import yaml  # type: ignore[import-untyped]
+    except ImportError:
+        raise ExtractError("YAML files need PyYAML: pip install pyyaml") from None
+    data = yaml.safe_load(text)
+    found = _at(data, fileset["records"]) if fileset.get("records") else data
+    if isinstance(found, dict):
+        key, value = fileset.get("key_column") or "code", fileset.get("value_column") or "label"
+        if all(not isinstance(v, dict | list) for v in found.values()):
+            return [{key: k, value: v} for k, v in found.items()]
+        return [{key: k, **v} if isinstance(v, dict) else {key: k, value: v} for k, v in found.items()]
+    if isinstance(found, list):
+        return [r if isinstance(r, dict) else {"value": r} for r in found]
+    raise ExtractError(f"no rows at {fileset.get('records') or 'the top'} of the YAML: give records: its path")
+
+
+def _copy_new(
+    table_state: dict[str, Any], found, fetch, landing: Landing, table: str, fileset: dict[str, Any] | None = None
+) -> tuple[int, list[str]]:
+    """Copy the files not copied before (by name, size and time), oldest first. YAML files land as
+    JSON lines, a row per record."""
     seen = table_state.setdefault("files", {})
     files = []
+    as_yaml = bool(fileset) and (
+        fileset.get("format") == "yaml" or str(fileset.get("pattern", "")).lower().endswith((".yml", ".yaml"))
+    )
     for name, size, mtime in sorted(found, key=lambda f: f[2]):
         mark = f"{size}:{int(mtime)}"
         if seen.get(name) == mark:
@@ -515,6 +600,12 @@ def _copy_new(table_state: dict[str, Any], found, fetch, landing: Landing, table
         with tempfile.TemporaryDirectory() as tmp:
             local = Path(tmp) / Path(name).name
             fetch(name, local)
+            if as_yaml:
+                rows = yaml_rows(local.read_text(encoding="utf-8"), fileset or {})
+                body = "\n".join(json.dumps(r, default=_json_default, ensure_ascii=False) for r in rows) + "\n"
+                files.append(landing.write(table, f"{table}_{landing.stamp}_{Path(name).stem}.jsonl", body.encode()))
+                seen[name] = mark
+                continue
             files.append(landing.copy_in(table, f"{table}_{landing.stamp}_{Path(name).name}", local))
         seen[name] = mark
     return len(files), files
@@ -539,7 +630,7 @@ def extract_files(settings: dict[str, Any], landing: Landing, state: dict[str, A
             def fetch(name: str, local: Path, location=location) -> None:
                 shutil.copyfile(Path(location) / name, local)
 
-        done[table] = _copy_new(state.setdefault(table, {}), found, fetch, landing, table)
+        done[table] = _copy_new(state.setdefault(table, {}), found, fetch, landing, table, fileset)
     return done
 
 

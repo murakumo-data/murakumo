@@ -36,14 +36,18 @@ One schedule may leave `select` out: it refreshes whatever no other schedule pic
 forgotten. With no schedules at all, everything is refreshed once a day at 06:00.
 
 ```bash
-murakumo schedules                                       # each schedule, in words, with its next run
+murakumo schedules
 murakumo add schedule hourly_sales --cron "0 * * * *" --select +domain:sales
 murakumo rename schedule hourly_sales sales_hourly
 murakumo remove schedule sales_hourly
 murakumo schedules --timezone Europe/London
-murakumo build --schedule hourly_sales                   # run one schedule by hand
-murakumo scheduler                                       # run every schedule here, at its times
+murakumo build --schedule hourly_sales
+murakumo scheduler
 ```
+
+- `murakumo schedules`: each schedule, in words, with its next run
+- `murakumo build --schedule hourly_sales`: run one schedule by hand
+- `murakumo scheduler`: run every schedule here, at its times
 
 ### Running the schedules on this computer
 
@@ -113,9 +117,11 @@ dataset aliases (scheduled runs can).
 ## Plain SQL
 
 ```bash
-murakumo export sql                          # export/sql/<warehouse>/
+murakumo export sql
 murakumo export sql --warehouse snowflake --out sql/
 ```
+
+- `murakumo export sql`: export/sql/<warehouse>/
 
 The project as scripts that need nothing but the warehouse: `00_landing.sql` (schemas and landing
 tables), then one numbered script per model in the order they must run, and `tests/<model>.sql`,
@@ -143,12 +149,18 @@ change only when the project does.
 ## CI
 
 ```bash
-murakumo ci                         # .github/workflows/murakumo.yml at the repository root
-murakumo ci --provider gitlab       # .gitlab-ci.yml
-murakumo ci --deploy                # also deploy each environment when its branch changes
-murakumo ci --dry-run               # print it instead
-murakumo ci --run                   # run the same checks here
+murakumo ci
+murakumo ci --provider gitlab
+murakumo ci --deploy
+murakumo ci --dry-run
+murakumo ci --run
 ```
+
+- `murakumo ci`: .github/workflows/murakumo.yml at the repository root
+- `murakumo ci --provider gitlab`: .gitlab-ci.yml
+- `murakumo ci --deploy`: also deploy each environment when its branch changes
+- `murakumo ci --dry-run`: print it instead
+- `murakumo ci --run`: run the same checks here
 
 The workflow runs on every pull request, and on every push to an environment's branch (`dev`,
 `stage`, `main`), in the project's folder:

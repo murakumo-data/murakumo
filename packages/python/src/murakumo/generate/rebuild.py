@@ -168,7 +168,13 @@ _WHEN = {
 }
 
 
-def _counts(connection, skip: tuple[str, ...] = ("audit",)) -> dict[str, tuple[int, int | None]]:
+def _renamed(project) -> frozenset[str]:
+    return frozenset(n.lower() for n in project.manifest.conventions.audit_names.values())
+
+
+def _counts(
+    connection, skip: tuple[str, ...] = ("audit",), when: frozenset[str] = frozenset()
+) -> dict[str, tuple[int, int | None]]:
     """Each table's rows, and a checksum of its values (whatever order the rows are in)."""
     found = connection.execute(
         "select table_schema, table_name from information_schema.tables "
@@ -185,7 +191,7 @@ def _counts(connection, skip: tuple[str, ...] = ("audit",)) -> dict[str, tuple[i
                 "order by column_name",
                 [schema, name],
             ).fetchall()
-            if r[0].lower() not in _WHEN
+            if r[0].lower() not in _WHEN and r[0].lower() not in when
         ]
         listed = ", ".join(f'"{c}"' for c in columns)
         row = connection.execute(
@@ -261,10 +267,10 @@ def check(project: Project, rows: int = 50, keep: Path | None = None) -> Rebuild
                     _run(connection, script, guided.root)
                     result.scripts += 1
                 result.failed_tests += [(f"{t} (run {run + 1})", n) for t, n in _tests(connection, sql)]
-                first = _counts(connection)
+                first = _counts(connection, when=_renamed(project))
                 for script in [*load_scripts, *models]:  # again, with nothing new: nothing changes
                     _run(connection, script, guided.root)
-                second = _counts(connection)
+                second = _counts(connection, when=_renamed(project))
                 result.changed_on_rerun += [
                     (f"{n} (run {run + 1})", first[n], second.get(n)) for n in first if first[n] != second.get(n)
                 ]
@@ -274,7 +280,7 @@ def check(project: Project, rows: int = 50, keep: Path | None = None) -> Rebuild
                     raise RebuildError(f"the Murakumo build failed: {outcome.error}")
                 theirs = duckdb.connect(str(_duckdb_path(built)), read_only=True)
                 try:
-                    counts = _counts(theirs)
+                    counts = _counts(theirs, when=_renamed(project))
                 finally:
                     theirs.close()
                 label = "" if run == 0 else f" (run {run + 1})"

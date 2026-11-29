@@ -113,6 +113,16 @@ def init(
     yes: bool = typer.Option(False, "--yes", "-y", help="Ask nothing; use the defaults for anything not given."),
 ) -> None:
     """Create a new project, then show what it needs set up on this machine."""
+    here = Path.cwd().resolve()
+    if (
+        str(path) not in (".", "")
+        and not path.exists()
+        and path.name.lower() == here.name.lower()
+        and not any(p for p in here.iterdir() if not p.name.startswith("."))
+    ):
+        # `mkdir crm && cd crm && murakumo init crm`: the empty folder it is in was meant, not crm/crm
+        console.print(f"[dim]Making the project in this empty folder, {here}, rather than in {here / path}.[/dim]")
+        path = here
     if (path / MANIFEST_FILE).exists():
         err_console.print(f"[red]error[/red] {(path / MANIFEST_FILE).resolve()} already exists")
         raise typer.Exit(1)
@@ -160,7 +170,6 @@ def init(
     checks = run_checks(project)
     print_checks(checks, compact=True)
     todo = sum(c.status is Status.TODO for c in checks)
-    here = Path.cwd().resolve()
     cd = f"[bold]cd {path}[/bold], then " if project.root != here else ""
     if todo:
         console.print(f"\n[bold red]{todo} thing(s) to do first[/bold red] (the ✗ above).")
@@ -171,7 +180,7 @@ def init(
             f"[bold cyan]Next:[/bold cyan] {cd}[bold]murakumo canvas[/bold] to see and edit the model, "
             "or [bold]murakumo generate[/bold] to write the code."
         )
-    console.print("[dim]Every command, with what it does: murakumo --help[/dim]")
+    console.print("[dim]What to do next, step by step: murakumo next. Every command: murakumo --help[/dim]")
 
 
 @app.command()
@@ -359,6 +368,7 @@ from murakumo import cli_generate, cli_team  # noqa: E402
 app.command("generate")(cli_generate.generate_command)
 app.command("migrate")(cli_generate.migrate_command)
 app.command("verify")(cli_generate.verify_command)
+app.command("test", help="The same as verify: build the project and run every test.")(cli_generate.verify_command)
 app.command("build")(cli_generate.build_command)
 app.command("export")(cli_generate.export_command)
 app.command("docs")(cli_generate.docs_command)

@@ -21,11 +21,16 @@ collaboration:
 ```
 
 ```bash
-murakumo sync --check        # what is coming in from main, in model terms
-murakumo sync                # bring it in
-murakumo sync --continue     # after resolving conflicts
-murakumo sync --abort        # give up, as if it never started
+murakumo sync --check
+murakumo sync
+murakumo sync --continue
+murakumo sync --abort
 ```
+
+- `murakumo sync --check`: what is coming in from main, in model terms
+- `murakumo sync`: bring it in
+- `murakumo sync --continue`: after resolving conflicts
+- `murakumo sync --abort`: give up, as if it never started
 
 `sync` refuses while the project has uncommitted changes, so nothing of yours is mixed into the
 merge. It fetches the parent branch, says what changes in the model (tables and columns added,
@@ -48,11 +53,16 @@ Pushing stays with you and git.
 ## What a change is, and what it reaches
 
 ```bash
-murakumo diff                       # compared with the parent branch
-murakumo diff v0.3.0                # or any branch, tag or commit
-murakumo diff --format markdown     # for a pull request
-murakumo diff --fail-on breaking    # exit 1 on a breaking change, for CI
+murakumo diff
+murakumo diff v0.3.0
+murakumo diff --format markdown
+murakumo diff --fail-on breaking
 ```
+
+- `murakumo diff`: compared with the parent branch
+- `murakumo diff v0.3.0`: or any branch, tag or commit
+- `murakumo diff --format markdown`: for a pull request
+- `murakumo diff --fail-on breaking`: exit 1 on a breaking change, for CI
 
 Every change is matched by id (a rename is a rename) and classed, as in the project brief:
 
@@ -115,13 +125,20 @@ collide there; `murakumo validate` warns about that (MK108). A DuckDB file is al
 there your own builds use the usual schemas.
 
 ```bash
-murakumo env                       # where your own builds go, and what is there
-murakumo build                     # into your schema
-murakumo env clone                 # copy prod's tables into your schema (zero-copy on Snowflake)
-murakumo env clone --env dev       # or dev's
-murakumo env drop                  # drop your schema (an environment's own are never dropped)
-murakumo build --env dev           # build an environment, as its deploy does
+murakumo env
+murakumo build
+murakumo env clone
+murakumo env clone --env dev
+murakumo env drop
+murakumo build --env dev
 ```
+
+- `murakumo env`: where your own builds go, and what is there
+- `murakumo build`: into your schema
+- `murakumo env clone`: copy prod's tables into your schema (zero-copy on Snowflake)
+- `murakumo env clone --env dev`: or dev's
+- `murakumo env drop`: drop your schema (an environment's own are never dropped)
+- `murakumo build --env dev`: build an environment, as its deploy does
 
 ```yaml
 collaboration:
@@ -136,11 +153,16 @@ into an environment's branch deploys to it: the CI workflow applies that environ
 migrations, then builds and tests it.
 
 ```bash
-murakumo branch start --push       # once: create dev and stage from main, and push them
-murakumo branch new feature add-zone-codes   # or fix/..., chore/..., hotfix/... (from main)
-murakumo branch promote dev        # what moving dev into stage would bring, and where to open it
-murakumo branch check --head feature/x --base dev   # what CI checks on every pull request
+murakumo branch start --push
+murakumo branch new feature add-zone-codes
+murakumo branch promote dev
+murakumo branch check --head feature/x --base dev
 ```
+
+- `murakumo branch start --push`: once: create dev and stage from main, and push them
+- `murakumo branch new feature add-zone-codes`: or fix/..., chore/..., hotfix/... (from main)
+- `murakumo branch promote dev`: what moving dev into stage would bring, and where to open it
+- `murakumo branch check --head feature/x --base dev`: what CI checks on every pull request
 
 The CI workflow refuses a pull request that skips a step: new work goes into `dev`, `dev` into
 `stage`, `stage` into `main`; a `hotfix/...` can go straight to `main`. The canvas's **Team** panel
@@ -150,11 +172,15 @@ lists what would move and opens the pull request on GitHub or GitLab.
 ## Testing a change before it is merged
 
 ```bash
-murakumo env clone --env prod --prefix pr_42_          # zero-copy clones of prod on Snowflake
-murakumo migrate --apply --env prod --prefix pr_42_    # the branch's new migrations, on the clone
-murakumo build --env prod --prefix pr_42_              # build and test there
+murakumo env clone --env prod --prefix pr_42_
+murakumo migrate --apply --env prod --prefix pr_42_
+murakumo build --env prod --prefix pr_42_
 murakumo env drop --env prod --prefix pr_42_ --yes
 ```
+
+- `murakumo env clone --env prod --prefix pr_42_`: zero-copy clones of prod on Snowflake
+- `murakumo migrate --apply --env prod --prefix pr_42_`: the branch's new migrations, on the clone
+- `murakumo build --env prod --prefix pr_42_`: build and test there
 
 `migrate --apply` runs the migration files an environment has not run yet, in order, and records
 each in its `audit.murakumo_migrations`; a clone carries the environment's record, so only the

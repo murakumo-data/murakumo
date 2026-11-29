@@ -37,7 +37,7 @@ version: 1
 
 project:
   name: {name}
-  domains: [mobility]
+  domains: {domains}
 
 targets:
   warehouse:
@@ -133,6 +133,7 @@ def init_project(
         **{env: _environment_database(name, env, Warehouse(warehouse)) for env in ("dev", "stage", "prod")},
         pattern=ModellingPattern(pattern).value,
         orchestrator=Orchestrator(orchestrator).value,
+        domains="[mobility]" if example else "[]",  # the example's domain only with the example
     )
     manifest = Manifest.model_validate(yaml.safe_load(text))
 

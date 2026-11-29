@@ -639,6 +639,12 @@ function Canvas() {
             onToggleCollapsed: state.editable ? toggleCollapsed : undefined,
             labelName: canvas.colours?.[entity.id],
             stagingName: state.staging?.[entity.name],
+            addedColumns:
+              entity.layer === 'raw'
+                ? state.added_columns?.staging
+                : entity.kind === 'cumulative'
+                  ? []
+                  : state.added_columns?.modelled,
             labelColour: labels.get(canvas.colours?.[entity.id] ?? ''),
             domainColour: showDomains ? domainColour(domainNames, entity.domain) : undefined,
           },
@@ -1550,6 +1556,17 @@ function Canvas() {
               {side === 'issues' && (
                 <>
                   {diagnostics.length === 0 && <p className="muted">The model is valid and generates cleanly.</p>}
+                  {warnings.filter((d) => d.code === 'MK307').length >= 5 && state.editable && (
+                    <div className="banner banner--info issue-style">
+                      <span>
+                        {warnings.filter((d) => d.code === 'MK307').length} names are not snake_case. Keep your own naming
+                        style (PascalCase, say) and stop these warnings?
+                      </span>
+                      <button className="button button--small" onClick={() => run(() => api.setNamingCase('preserve'))}>
+                        Keep names as written
+                      </button>
+                    </div>
+                  )}
                   <ul className="issue-list">
                     {[...errors, ...warnings].map((d, i) => {
                       const entity = entities.find((e) => e.id === d.entity_id)
@@ -1576,6 +1593,14 @@ function Canvas() {
                               {!entity && d.file && <span className="issue__where"> ({d.file})</span>}
                             </span>
                           </button>
+                          {d.fix === 'reverse' && d.relationship_id && state.editable && (
+                            <button
+                              className="button button--small issue__fix"
+                              onClick={() => run(() => api.reverseRelationship(d.relationship_id!))}
+                            >
+                              Reverse it
+                            </button>
+                          )}
                         </li>
                       )
                     })}

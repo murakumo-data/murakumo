@@ -5588,3 +5588,21 @@ button.mapping__sources code {
 .steps__problems { margin: 0; padding-left: 16px; color: var(--warning); overflow-wrap: anywhere; }
 .steps__command { display: flex; align-items: center; gap: 6px; background: var(--code-bg); border-radius: 4px; padding: 4px 6px; max-width: 100%; }
 .steps__command code { overflow-wrap: anywhere; font-size: 11px; }
+
+/* Built from (mappings or SQL) and which rows a table keeps */
+.rows-query__choice { display: grid; gap: 2px; margin-bottom: 6px; }
+.rows-query__choice .row { display: flex; justify-content: flex-start; align-items: center; gap: 6px; }
+.rows-query__conditions { list-style: none; margin: 4px 0; padding: 0; display: grid; gap: 4px; }
+.rows-query__conditions li { display: flex; align-items: center; justify-content: space-between; gap: 6px; background: var(--code-bg); border-radius: 4px; padding: 3px 6px; min-width: 0; }
+.rows-query__conditions code { overflow-wrap: anywhere; font-size: 11px; }
+.rows-query__add { display: flex; gap: 6px; align-items: center; }
+.rows-query__add .input { flex: 1; min-width: 0; }
+.rows-query__label { margin: 10px 0 0; font-weight: 500; }
+.rows-query__keys { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 4px 0; }
+.rows-query__sql { display: grid; gap: 6px; margin-bottom: 8px; }
+.rows-query__editor { font-family: var(--mono); font-size: 12px; width: 100%; box-sizing: border-box; resize: vertical; }
+
+.entity__added { margin: 0; padding: 3px 10px 5px; font-size: 10px; color: var(--text-muted); font-family: var(--mono); border-top: 1px dashed var(--border); overflow-wrap: anywhere; }
+
+.issue__fix { margin: 4px 0 6px 8px; }
+.issue-style { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }

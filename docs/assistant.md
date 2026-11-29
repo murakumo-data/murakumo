@@ -13,10 +13,13 @@ It is off until a project turns it on:
 
 ```bash
 pip install "murakumo[ai]"
-export ANTHROPIC_API_KEY=...      # your own key with the provider
-murakumo ai enable                # assistant.enabled in murakumo.yaml
+export ANTHROPIC_API_KEY=...
+murakumo ai enable
 murakumo ai status
 ```
+
+- `export ANTHROPIC_API_KEY=...`: your own key with the provider
+- `murakumo ai enable`: assistant.enabled in murakumo.yaml
 
 ```yaml
 assistant:
@@ -42,9 +45,12 @@ Each prints its suggestions with the reason for each, and changes nothing. Add `
 them (`--json` prints them for a script):
 
 ```bash
-murakumo ai describe -e orders            # look first
-murakumo ai describe -e orders --apply    # then make them
+murakumo ai describe -e orders
+murakumo ai describe -e orders --apply
 ```
+
+- `murakumo ai describe -e orders`: look first
+- `murakumo ai describe -e orders --apply`: then make them
 
 A suggestion is applied through the same edits as the CLI and the canvas, so one the model would
 not take by hand is **refused**, with the reason, and the rest still apply: a mapping whose

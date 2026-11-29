@@ -184,6 +184,43 @@ def read_only(sql: str, dialect: str) -> tuple[str, exp.Expression | None]:
     return text, tree
 
 
+def with_schemas(project: Project, tree: exp.Expression, dialect: str, environment: str | None) -> exp.Expression:
+    """Tables named without their schema (``from companies``, ``from dim_company_type``) read as
+    the model's own: a raw table where it is landed, a model where it is built. Names that are not
+    the model's, or that already say their schema, are left as written."""
+    from murakumo.explore import ExploreError, Places
+
+    try:
+        places = Places(project, environment)
+    except (ExploreError, Exception):  # noqa: BLE001 - no plan: leave the query as it is
+        return tree
+    named = {cte.alias_or_name.lower() for cte in tree.find_all(exp.CTE)}
+    by_model = {m.name.lower(): m for m in places.plan.models}
+    for table in list(tree.find_all(exp.Table)):
+        if table.db or not table.name or table.name.lower() in named:
+            continue
+        lower = table.name.lower()
+        located = places.by_entity.get(lower)
+        relation = located.relation if located is not None else None
+        if relation is None and lower in by_model:
+            from murakumo.generate.plain import LAYER_SCHEMAS
+
+            model = by_model[lower]
+            relation = places.where(places.placement.schema(LAYER_SCHEMAS.get(model.layer, model.layer)), model.name)
+        if relation is None:
+            continue
+        try:
+            found = sqlglot.parse_one(relation, into=exp.Table, dialect=dialect)
+        except sqlglot.errors.ParseError:
+            continue
+        if table.alias:
+            found.set("alias", table.args.get("alias"))
+        elif lower != found.name.lower():
+            found.set("alias", exp.TableAlias(this=exp.to_identifier(table.name)))
+        table.replace(found)
+    return tree
+
+
 def limited(tree: exp.Expression | None, text: str, dialect: str, limit: int) -> str:
     """The query, returning at most ``limit`` + 1 rows (one more, to tell that there were more)."""
     if tree is None or not isinstance(tree, (exp.Select, exp.Union, exp.Intersect, exp.Except, exp.Values)):
@@ -226,6 +263,9 @@ def run(
     timeout = max(1, min(int(timeout or TIMEOUT), 600))
     dialect = dialect_for(engine, project)
     text, tree = read_only(sql, dialect)
+    if engine == "warehouse" and tree is not None:
+        tree = with_schemas(project, tree, dialect, environment)
+        text = tree.sql(dialect=dialect)
     query = limited(tree, text, dialect, limit)
     started = time.monotonic()
     if engine == "warehouse":

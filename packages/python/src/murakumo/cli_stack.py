@@ -220,7 +220,59 @@ def _load_landed(project, environment: str | None, prefix: str | None) -> None:
     console.print(f"Loaded into {where}. Query it with [bold]murakumo query[/bold], or on the canvas.")
 
 
-@source_app.command("connect")
+CONNECT_EXAMPLES = "\n".join(
+    [
+        "Examples. Secrets are never typed here: name the variable that holds each one.",
+        "",
+        "An API key as the user name and no password (Companies House):",
+        "",
+        "    murakumo source connect ch rest \\",
+        "      base_url=https://api.company-information.service.gov.uk \\",
+        "      auth.type=basic auth.user_env=CH_KEY",
+        "",
+        "A bearer token, with page-numbered paging:",
+        "",
+        "    murakumo source connect shop rest base_url=https://api.shop.example \\",
+        "      auth.type=bearer auth.env=SHOP_TOKEN paging.type=page \\",
+        "      paging.param=page paging.size_param=per_page paging.size=100 \\",
+        "      endpoints.0.table=orders endpoints.0.path=/orders \\",
+        "      endpoints.0.records=data",
+        "",
+        "An API key in a header, with offset paging (start_index, items_per_page):",
+        "",
+        "    murakumo source connect ch rest auth.type=api_key \\",
+        "      auth.name=X-Api-Key auth.env=CH_KEY paging.type=offset \\",
+        "      paging.param=start_index paging.size_param=items_per_page",
+        "",
+        "Another endpoint (settings are merged into the connection; --replace starts over):",
+        "",
+        "    murakumo source connect ch rest endpoints.1.table=search \\",
+        "      endpoints.1.path=/search/companies endpoints.1.params.q=bank \\",
+        "      endpoints.1.records=items",
+        "",
+        "An endpoint with its own paging:",
+        "",
+        "    murakumo source connect ch rest endpoints.2.table=advanced \\",
+        "      endpoints.2.path=/advanced-search/companies \\",
+        "      endpoints.2.paging.type=offset endpoints.2.paging.size_param=size",
+        "",
+        "An endpoint called once per company, with each company's number in its path:",
+        "",
+        "    murakumo source connect ch rest endpoints.3.table=officers \\",
+        "      endpoints.3.path=/company/{company_number}/officers \\",
+        "      endpoints.3.records=items endpoints.3.for_each.table=companies \\",
+        "      endpoints.3.for_each.column=company_number",
+        "",
+        "Paging: page (param, size_param, start), offset (param, size_param), cursor (param, cursor_path), "
+        "link (the Link header) or next_url (next_path).",
+        "",
+        "Auth: api_key (env, name, location header or query), bearer (env), basic (user_env, and "
+        "password_env if there is one) or oauth2 (token_url, client_id_env, client_secret_env).",
+    ]
+)
+
+
+@source_app.command("connect", epilog=CONNECT_EXAMPLES)
 def source_connect(
     name: str = typer.Argument(..., help="The source, as in murakumo.yaml (added if it is not there)."),
     kind: str = typer.Argument(..., help="rest, sftp, database, files or protobuf."),
@@ -228,10 +280,15 @@ def source_connect(
         None, help="key=value: base_url=https://... auth.type=bearer auth.env=TOKEN endpoints.0.table=hourly"
     ),
     from_file: Path | None = typer.Option(None, "--file", help="The connection as a JSON or YAML file instead."),
+    replace: bool = typer.Option(
+        False, "--replace", help="Replace the whole connection; by default the settings given are merged into it."
+    ),
     why: str | None = WhyOption,
     project_path: Path = ProjectOption,
 ) -> None:
-    """Say how a source's data is fetched. Secrets are never given here: name the variables holding them."""
+    """Say how a source's data is fetched. Settings given are merged into its connection (add an
+    endpoint with endpoints.1.*), unless --replace. Secrets are never given here: name the
+    variables holding them."""
     import yaml
 
     from murakumo import stack
@@ -243,6 +300,14 @@ def source_connect(
         else:
             connection = stack.parse_assignments(settings or [])
         connection = {"kind": kind, **{k: v for k, v in connection.items() if k != "kind"}}
+        declaration = next((d for d in project.manifest.sources if d.name.lower() == name.lower()), None)
+        existing = (
+            declaration.connection.model_dump(by_alias=True, exclude_none=True)
+            if declaration and declaration.connection
+            else None
+        )
+        if existing and existing.get("kind") == kind and not replace:
+            connection = stack.merge_settings(existing, connection)
         console.print(stack.set_connection(project, name, connection, why))
     except (stack.StackError, OSError, yaml.YAMLError) as exc:
         fail(str(exc))
@@ -260,6 +325,38 @@ def source_disconnect(name: str = typer.Argument(...), why: str | None = WhyOpti
     except stack.StackError as exc:
         fail(str(exc))
         raise typer.Exit(1) from None
+
+
+@source_app.command("check-types")
+def source_check_types(
+    table: str = typer.Argument(..., help="The raw table."),
+    apply: bool = typer.Option(False, "--apply", help="Change the model's types to the ones that fit."),
+    project_path: Path = ProjectOption,
+):
+    """Check a raw table's column types against everything it has landed, not a sample, and say
+    which do not fit (a date column with "Unknown" in it); --apply widens them."""
+    from murakumo import source_tables
+    from murakumo.project import save_model
+
+    project = open_project(project_path)
+    try:
+        changes = source_tables.check_types(project, table, apply=apply)
+    except source_tables.SourceTableError as exc:
+        fail(str(exc))
+        raise typer.Exit(1) from None
+    if not changes:
+        console.print(f"Every column of {table} fits what it has landed.")
+        return
+    for change in changes:
+        console.print(
+            f"  {change['column']}: {change['was']} → [bold]{change['now']}[/bold]"
+            + (f"  (it has {escape(change['because'])})" if change["because"] else "")
+        )
+    if apply:
+        save_model(project)
+        console.print(f"Changed {len(changes)} column(s). The raw table follows on its next load.")
+    else:
+        console.print(f"Change them with: murakumo source check-types {table} --apply")
 
 
 @source_app.command("remove")
@@ -305,6 +402,7 @@ def source_remove(
 @source_app.command("tables")
 def source_tables_command(
     name: str = typer.Argument(..., help="The connected source."),
+    table_name: str | None = typer.Argument(None, metavar="[TABLE]", help="Show this table's columns."),
     table: str | None = typer.Option(None, "--table", help="Show this table's columns and what they hold."),
     project_path: Path = ProjectOption,
 ) -> None:
@@ -312,6 +410,7 @@ def source_tables_command(
     table's columns from a sample: type, how often filled, and a few values."""
     from murakumo import source_tables
 
+    table = table or table_name
     project = open_project(project_path)
     try:
         if table is None:
