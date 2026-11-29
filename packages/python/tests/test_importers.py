@@ -352,9 +352,9 @@ def test_columnar_json_like_open_meteo(tmp_path):
     path.write_text(json.dumps(sample))
     [entity] = import_json(str(path), "open_meteo", "weather_hourly", path="hourly").entities
     assert [(a.name, a.type, a.nullable) for a in entity.attributes] == [
-        ("time", "timestamp", False),
+        ("time", "timestamp", True),
         ("temperature_2m", "double", True),
-        ("weather_code", "bigint", False),
+        ("weather_code", "bigint", True),
     ]
     assert entity.properties["records_path"] == "hourly"
 

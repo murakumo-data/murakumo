@@ -267,6 +267,18 @@ export type StackInfo = {
   state?: State
 }
 export type SecretStatus = { name: string; set: boolean; from: 'file' | 'environment' | null }
+export type NextStep = {
+  key: string
+  title: string
+  status: 'done' | 'next' | 'todo' | 'optional'
+  detail: string
+  why: string
+  canvas: string
+  command: string
+  action: { panel?: string; job?: string; options?: Record<string, unknown> } | null
+  problems: string[]
+}
+export type SourceUsage = { name: string; tables: string[]; relationships: number; used_by: string[]; secrets: string[] }
 export type SignInField = {
   key: string
   label: string
@@ -898,7 +910,10 @@ export const api = {
   removeRelationship: (id: string) => request<State>('DELETE', `/relationships/${id}`),
 
   addSource: (body: { name: string; kind: string; location: string }) => request<State>('POST', '/sources', body),
-  removeSource: (name: string) => request<State>('DELETE', `/sources/${encodeURIComponent(name)}`),
+  nextSteps: () => request<{ steps: NextStep[] }>('GET', '/next', undefined, false),
+  sourceUsage: (name: string) => request<SourceUsage>('GET', `/sources/${encodeURIComponent(name)}/usage`, undefined, false),
+  removeSource: (name: string, tables = false, secrets = false) =>
+    request<State>('DELETE', `/sources/${encodeURIComponent(name)}?tables=${tables}&secrets=${secrets}`),
   browseSource: (name: string) =>
     request<{ schemas: BrowseSchema[] }>('GET', `/sources/${encodeURIComponent(name)}/browse`, undefined, false),
   previewImport: (name: string, tables: string[] | null) =>

@@ -18,7 +18,7 @@ murakumo canvas path/to/project --port 9000 --no-open
   keys only, names only, descriptions: ⌘1 to ⌘4, and when tables collapse), **undo** and
   **redo**, whether the generated code is up to date, and the problems.
 - **The tool rail**, on the left: add a table (T), a relationship (R) or a note (N), arrange the
-  tables, export the canvas as an image; then the panels (Explorer, Sources, Stack, Schedules,
+  tables, export the canvas as an image; then the panels (Steps, Explorer, Sources, Stack, Schedules,
   Bus matrix, Team, CI, Runs, Health, Assistant, Guide, Activity, Changes, Problems), settings, the
   pipeline docs,
   light or dark, and help.
@@ -189,6 +189,13 @@ wrong (problems always show), and every setting is a click away.
   keys are read from the loaded data, each with a column name, type and example; the ones you tick
   become columns of the staging view (marked `{}` on the canvas), usable as keys and in
   relationships. See [the model](model.md#unpacking-a-json-column).
+- **See what to do next.** **Steps** checks the project and lists each step from a new project to
+  one that runs on its own, with what is true now, what to click, and the command for it; the
+  next step has a button that does it (`murakumo next` prints the same).
+- **Remove a source.** The × on a source shows what goes with it (its tables and the relationships
+  that use them) and removes it all as one change, which undo brings back. Its sign-in in `.env`
+  can go too. It is refused while later models are made from its tables. From a terminal:
+  `murakumo source remove NAME --tables [--secrets]`.
 - **Add and import sources.** **Sources** lists the sources, with where each is read from and how
   many tables it has. **+ Add source** declares a new one in `murakumo.yaml`: Snowflake,
   PostgreSQL, Redshift, BigQuery or Databricks by signing in, as in any client for it (your user

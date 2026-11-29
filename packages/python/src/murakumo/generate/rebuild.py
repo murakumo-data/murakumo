@@ -117,7 +117,7 @@ def _changes(project: Project, raw, data: dict[str, list[dict]], rows: int) -> d
     no other table points at; the others get nothing new)."""
     from murakumo import loading
 
-    pointed = {(r.from_.lower(), k.from_.lower()) for r in project.model.relationships for k in r.keys}
+    pointed = {(r.from_.lower(), k.from_.lower()) for r in project.model.pointing for k in r.keys}
     out: dict[str, list[dict]] = {}
     for entity in raw:
         keys = loading.keys(entity)

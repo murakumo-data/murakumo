@@ -488,7 +488,25 @@ def _diagnostic(d: Diagnostic, project: Project | None, root: Path) -> dict[str,
         "where": d.where,
         "entity_id": entity_id,
         "column_id": _column_of(d, project, entity_id),
+        "relationship_id": _relationship_of(d, project),
+        "fix": "reverse" if d.code == "MK333" else None,  # one click puts it right
     }
+
+
+_RELATIONSHIP_WHERE = re.compile(r"^relationships\[([^\]]+)\]")
+
+
+def _relationship_of(d: Diagnostic, project: Project | None) -> str | None:
+    """The relationship a problem is about, from ``relationships[name or index]``."""
+    match = _RELATIONSHIP_WHERE.match(d.where or "")
+    if project is None or match is None:
+        return None
+    named = match.group(1)
+    rels = project.model.relationships
+    found = next((r for r in rels if r.name == named), None)
+    if found is None and named.isdigit() and int(named) < len(rels):
+        found = rels[int(named)]
+    return str(found.id) if found else None
 
 
 _COLUMN_WHERE = re.compile(r"^(?:attributes|mappings)\[([^\]]+)\]")
@@ -1020,6 +1038,11 @@ def create_app(root: Path, static: Path | None = None) -> FastAPI:
     @app.patch("/api/relationships/{relationship_id}")
     def update_relationship(relationship_id: UUID, body: Changes, rev: Revision = None) -> dict[str, Any]:
         return change(lambda p: edit.update_relationship(p, relationship_id, body), rev, previewable=True)
+
+    @app.post("/api/relationships/{relationship_id}/reverse")
+    def reverse_relationship(relationship_id: UUID, rev: Revision = None) -> dict[str, Any]:
+        """Draw it the other way round (many to one when it now points at a key)."""
+        return change(lambda p: edit.reverse_relationship(p, relationship_id), rev)
 
     @app.delete("/api/relationships/{relationship_id}")
     def remove_relationship(relationship_id: UUID, rev: Revision = None) -> dict[str, Any]:
@@ -2349,17 +2372,41 @@ def create_app(root: Path, static: Path | None = None) -> FastAPI:
 
         return change(action, rev)
 
+    @app.get("/api/next")
+    def get_next(environment: str | None = None) -> dict[str, Any]:
+        """The steps from here to a running platform, each checked against the project as it is."""
+        from murakumo import next_steps
+
+        found = next_steps.steps(loaded(), environment)
+        return {"steps": next_steps.as_dicts(found)}
+
+    @app.get("/api/sources/{name}/usage")
+    def source_usage(name: str) -> dict[str, Any]:
+        """What removing a source would take with it, to show before it is removed."""
+        try:
+            return sources_module.source_usage(loaded(), name)
+        except sources_module.SourceError as exc:
+            raise HTTPException(400, {"message": str(exc)}) from None
+
     @app.delete("/api/sources/{name}")
-    def remove_source(name: str, rev: Revision = None) -> dict[str, Any]:
-        """Remove a source no table uses."""
+    def remove_source(name: str, tables: bool = False, secrets: bool = False, rev: Revision = None) -> dict[str, Any]:
+        """Remove a source; with ``tables``, its raw tables and their relationships too (one change,
+        one undo); with ``secrets``, the variables it kept in .env."""
+        from murakumo import secret_file
+
+        forget = sources_module.source_usage(loaded(), name)["secrets"] if secrets else []
 
         def action(project: Project) -> None:
             try:
-                sources_module.remove_source(project, name)
+                sources_module.remove_source(project, name, with_tables=tables)
             except sources_module.SourceError as exc:
                 raise edit.EditError(str(exc)) from None
 
-        return change(action, rev, prune=True)
+        result = change(action, rev, prune=True)
+        with lock:
+            for variable in forget:
+                secret_file.remove(root, variable)
+        return result
 
     @app.get("/api/sources/{name}/browse")
     def browse_source(name: str) -> dict[str, Any]:

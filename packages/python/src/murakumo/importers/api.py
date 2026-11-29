@@ -229,7 +229,8 @@ def import_records(
         Attribute(
             name=safe_name(key),
             type=_infer(values),
-            nullable=any(v is None for v in values),
+            # A sample never proves a column is always filled: only keys, or you, say never empty.
+            nullable=True,
             example=None if values[0] is None else str(values[0])[:100],
         )
         for key, values in columns.items()

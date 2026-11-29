@@ -58,7 +58,7 @@ def hash_key(planner: Planner, expressions: list[str]) -> str:
 def parent_of(planner: Planner, entity: Entity, kinds: tuple[EntityKind, ...]):
     """The relationships from a link or satellite to the hubs (or links) it belongs to."""
     out = []
-    for rel in planner.model.relationships:
+    for rel in planner.model.pointing:
         if rel.from_.lower() != entity.name.lower():
             continue
         parent = planner.model.entity(rel.to)

@@ -884,7 +884,7 @@ class Planner:
     def unknown_keys(self) -> None:
         """Facts point at a dimension's unknown member when their key to it is missing."""
         built = {m.entity.name.lower(): m for m in self.plan.models if m.layer != "intermediate" and not is_history(m)}
-        for rel in self.model.relationships:
+        for rel in self.model.pointing:
             child, parent = built.get(rel.from_.lower()), built.get(rel.to.lower())
             if child is None or parent is None or len(rel.keys) != 1 or not self.has_unknown(parent.entity):
                 continue
@@ -1084,7 +1084,7 @@ class Planner:
     def relationship_tests(self) -> None:
         """A dbt relationships test for each single-column relationship between generated models."""
         built = {m.entity.name.lower(): m for m in self.plan.models if m.layer != "intermediate" and not is_history(m)}
-        for rel in self.model.relationships:
+        for rel in self.model.pointing:
             child, parent = built.get(rel.from_.lower()), built.get(rel.to.lower())
             if child is None or parent is None or len(rel.keys) != 1:
                 continue

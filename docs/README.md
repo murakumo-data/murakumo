@@ -13,7 +13,15 @@ at any time and lose nothing.
 pip install "murakumo[canvas,verify,duckdb]"
 murakumo init my_platform
 murakumo canvas my_platform
+murakumo next -p my_platform   # what to do next, checked against the project
 ```
+
+**Steps** (the first panel on the canvas rail) and `murakumo next` list the way from an empty
+project to one that runs on its own: add a source, put its tables on the canvas, say how its data
+is fetched, fetch and load, mark keys and draw relationships, verify, build on your data,
+schedule. Each is checked against the project as it is (what is loaded, built, and whether the
+last build's checks passed), and says why it matters, what to click, and the command for it. The
+next one has a button that does it.
 
 ## Start here
 

@@ -225,7 +225,7 @@ class Semantic:
 
     def foreign(self, entity: Entity) -> list[dict]:
         out = []
-        for rel in self.model.relationships:
+        for rel in self.model.pointing:
             if rel.from_.lower() != entity.name.lower() or len(rel.keys) != 1:
                 continue
             parent = self.model.entity(rel.to)

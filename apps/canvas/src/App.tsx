@@ -31,6 +31,7 @@ import {
   KeyRound,
   Layers,
   LayoutGrid,
+  ListChecks,
   ListTree,
   Map as MapIcon,
   Moon,
@@ -101,6 +102,7 @@ import { SuggestedRelationships } from './SuggestedRelationships'
 import { NoteNode, type NoteNodeType } from './Notes'
 import { SchedulesPanel } from './Schedules'
 import { GuidePanel } from './Guide'
+import { StepsPanel } from './Steps'
 import { MartsPanel } from './Marts'
 import { AssistantPanel } from './Assistant'
 import { HealthPanel } from './Health'
@@ -168,9 +170,10 @@ type Side =
   | 'query'
   | 'guide'
   | 'marts'
+  | 'steps'
 type Theme = 'system' | 'light' | 'dark'
 
-const SIDES: Side[] = ['explorer', 'issues', 'changes', 'domains', 'sources', 'schedules', 'ci', 'git', 'activity', 'settings', 'runs']
+const SIDES: Side[] = ['steps', 'explorer', 'issues', 'changes', 'domains', 'sources', 'schedules', 'ci', 'git', 'activity', 'settings', 'runs']
 
 function savedSide(): Side | null {
   const saved = recall('murakumo.side')
@@ -1082,6 +1085,7 @@ function Canvas() {
 
 
   const panels: { id: Side; label: string; icon: ReactNode; badge?: ReactNode }[] = [
+    { id: 'steps', label: 'Steps', icon: <ListChecks size={18} /> },
     { id: 'explorer', label: 'Explorer', icon: <ListTree size={18} /> },
     { id: 'sources', label: 'Sources', icon: <Database size={18} />, badge: state.sources.length || null },
     { id: 'stack', label: 'Stack', icon: <Layers size={18} /> },
@@ -1445,6 +1449,17 @@ function Canvas() {
                 <SourcesPanel state={state} run={run} startJob={startJob} onMessage={(text) => setMessage({ text, tone: 'info' })} />
               )}
               {side === 'stack' && <StackPanel revision={state.revision} onState={setState} onMessage={showMessage} startJob={startJob} />}
+              {side === 'steps' && (
+                <StepsPanel
+                  revision={state.revision}
+                  startJob={startJob}
+                  onMessage={showMessage}
+                  onOpen={(panel) => {
+                    if (panel === 'suggestions') setSuggesting(true)
+                    else if (SIDES.includes(panel as Side) || panels.some((p) => p.id === panel)) toggleSide(panel as Side)
+                  }}
+                />
+              )}
               {side === 'guide' && (
                 <GuidePanel project={state.project} revision={state.revision} onMessage={showMessage} startJob={startJob} />
               )}

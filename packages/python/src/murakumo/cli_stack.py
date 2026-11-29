@@ -262,6 +262,46 @@ def source_disconnect(name: str = typer.Argument(...), why: str | None = WhyOpti
         raise typer.Exit(1) from None
 
 
+@source_app.command("remove")
+def source_remove(
+    name: str = typer.Argument(...),
+    tables: bool = typer.Option(False, "--tables", help="Remove its raw tables and their relationships too."),
+    secrets: bool = typer.Option(False, "--secrets", help="Remove the variables it kept in .env too."),
+    dry_run: bool = typer.Option(False, "--dry-run", help="Say what would be removed, and remove nothing."),
+    project_path: Path = ProjectOption,
+):
+    """Remove a source from the project: its entry in murakumo.yaml, and with --tables its tables."""
+    from murakumo import secret_file
+    from murakumo import sources as sources_module
+    from murakumo.project import save_model
+
+    project = open_project(project_path)
+    try:
+        usage = sources_module.source_usage(project, name)
+    except sources_module.SourceError as exc:
+        fail(str(exc))
+        raise typer.Exit(1) from None
+    console.print(
+        f"{usage['name']}: {len(usage['tables'])} table(s), {usage['relationships']} relationship(s), "
+        f"{len(usage['secrets'])} secret(s) in .env"
+    )
+    if usage["used_by"]:
+        console.print(f"  made from its tables: {', '.join(usage['used_by'])}")
+    if dry_run:
+        console.print("Dry run: nothing was removed.")
+        return
+    try:
+        sources_module.remove_source(project, name, with_tables=tables)
+    except sources_module.SourceError as exc:
+        fail(str(exc))
+        raise typer.Exit(1) from None
+    save_model(project, prune=True)
+    if secrets:
+        for variable in usage["secrets"]:
+            secret_file.remove(project.root, variable)
+    console.print(f"Removed {usage['name']}" + (f" and its {len(usage['tables'])} table(s)" if tables else "") + ".")
+
+
 @source_app.command("tables")
 def source_tables_command(
     name: str = typer.Argument(..., help="The connected source."),

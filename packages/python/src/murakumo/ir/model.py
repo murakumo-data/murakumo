@@ -484,6 +484,20 @@ class Exposure(Node):
     depends_on: list[Name] = Field(default_factory=list)  # the entities it reads
 
 
+def pointing(rel: Relationship) -> Relationship:
+    """``rel`` from its pointing side: one to many turned round to many to one; others as drawn."""
+    if rel.cardinality is not Cardinality.ONE_TO_MANY:
+        return rel
+    return rel.model_copy(
+        update={
+            "from_": rel.to,
+            "to": rel.from_,
+            "keys": [JoinKey.model_validate({"from": k.to, "to": k.from_}) for k in rel.keys],
+            "cardinality": Cardinality.MANY_TO_ONE,
+        }
+    )
+
+
 class Model(IRModel):
     """The whole logical model of a project."""
 
@@ -496,6 +510,14 @@ class Model(IRModel):
     def entity(self, name: str) -> Entity | None:
         lowered = name.lower()
         return next((e for e in self.entities if e.name.lower() == lowered), None)
+
+    @property
+    def pointing(self) -> list[Relationship]:
+        """The relationships, each drawn from the side that points (holds the other's key) to the
+        side pointed at: a one-to-many one is turned round to many-to-one. What checks, foreign
+        keys and made-up rows are written from, so that the way a relationship is drawn does not
+        change what it means."""
+        return [pointing(r) for r in self.relationships]
 
     def source(self, name: str) -> SourceSystem | None:
         lowered = name.lower()

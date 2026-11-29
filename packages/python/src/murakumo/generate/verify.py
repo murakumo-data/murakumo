@@ -17,6 +17,7 @@ from __future__ import annotations
 import csv
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -79,6 +80,7 @@ class NodeResult:
     status: str  # success, pass, fail, error, warn, skipped
     message: str | None = None
     failures: int | None = None
+    explanation: str | None = None  # what a failed test means, in plain words
 
 
 @dataclass
@@ -643,6 +645,43 @@ def _run_dbt(
     return run
 
 
+_REF = re.compile(r"ref\(\s*['\"]([^'\"]+)['\"]")
+
+
+def explain(test: str | None, kwargs: dict[str, Any], model: str | None, failures: int | None) -> str | None:
+    """A failed dbt test, said plainly: which rows, of which table, broke what."""
+    if not test or not failures:
+        return None
+    column = kwargs.get("column_name")
+    rows = f"{failures} row{'s' if failures != 1 else ''}"
+    table = model or "the table"
+    if test == "relationships":
+        found = _REF.search(str(kwargs.get("to") or ""))
+        other = found.group(1) if found else str(kwargs.get("to"))
+        field = kwargs.get("field")
+        return (
+            f"{rows} of {table} have a {column} that no {other} row has in {field}: the relationship says each "
+            f"{table} row points at a {other} row. If {table} is the table pointed at (its {column} is its own "
+            f"key), the relationship is drawn the wrong way round: reverse it (canvas: Problems → Reverse it). "
+            "If not, the data has rows pointing at nothing: set the relationship optional, or fix the data."
+        )
+    if test == "not_null":
+        return (
+            f"{rows} of {table} have no {column}, which is marked never empty. If it can be empty, let it "
+            "(canvas: click the column, Empty → allowed); if not, the data is missing values."
+        )
+    if test == "unique":
+        return f"{rows}: values of {column} that appear more than once in {table}, which is marked unique."
+    if test == "accepted_values":
+        return f"{rows} of {table} have a {column} outside its accepted values."
+    if test.startswith("murakumo_unique_combination"):
+        together = ", ".join(kwargs.get("columns") or [])
+        return f"{rows}: combinations of {together} repeated in {table}, marked unique together."
+    if test == "murakumo_reconciles":
+        return f"{table} does not have the rows its raw table has: {rows} differ (lost or made up between them)."
+    return None
+
+
 def _collect(run, result: VerifyResult) -> None:
     for node_result in getattr(run.result, "results", None) or []:
         node = node_result.node
@@ -655,6 +694,12 @@ def _collect(run, result: VerifyResult) -> None:
                 status=str(getattr(node_result.status, "value", node_result.status)),
                 message=node_result.message,
                 failures=node_result.failures,
+                explanation=explain(
+                    getattr(getattr(node, "test_metadata", None), "name", None),
+                    dict(getattr(getattr(node, "test_metadata", None), "kwargs", None) or {}),
+                    str(getattr(node, "attached_node", "") or "").rsplit(".", 1)[-1] or None,
+                    node_result.failures,
+                ),
             )
         )
 

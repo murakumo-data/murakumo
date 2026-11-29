@@ -140,7 +140,7 @@ def _order(model: Model, entities: list[Entity]) -> list[Entity]:
     """Parents before children, so foreign keys have rows to point at."""
     names = {e.name.lower(): e for e in entities}
     parents = {e.name.lower(): set() for e in entities}
-    for rel in model.relationships:
+    for rel in model.pointing:
         child, parent = rel.from_.lower(), rel.to.lower()
         if child in names and parent in names and child != parent:
             parents[child].add(parent)
@@ -162,7 +162,7 @@ def sample_rows(model: Model, entities: list[Entity], rows: int = 200, seed: int
     data: dict[str, list[dict]] = {}
     for entity in _order(model, entities):
         own = entity.name.lower()
-        foreign = [r for r in model.relationships if r.from_.lower() == own and r.to.lower() != own]
+        foreign = [r for r in model.pointing if r.from_.lower() == own and r.to.lower() != own]
         # Composite foreign keys first, so their columns come from one parent row.
         foreign.sort(key=lambda r: -len(r.keys))
         pk = entity.primary_key

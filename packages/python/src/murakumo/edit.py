@@ -283,6 +283,27 @@ def update_relationship(project: Project, id: UUID | str, changes: dict[str, Any
     return updated
 
 
+def reverse_relationship(project: Project, id: UUID | str) -> Relationship:
+    """Draw a relationship the other way round: its sides and keys swapped. When the side it now
+    points at is joined on its own key, it becomes many to one (each row points at one row there);
+    otherwise one to many and many to one swap, and the rest stay as they are."""
+    rel = _relationship(project, id)
+    rel.from_, rel.to = rel.to, rel.from_
+    rel.keys = [JoinKey.model_validate({"from": k.to, "to": k.from_}) for k in rel.keys]
+    target = project.model.entity(rel.to)
+    keyed = {
+        a.name.lower() for a in (target.attributes if target else []) if a.key in (KeyRole.PRIMARY, KeyRole.NATURAL)
+    }
+    if keyed and keyed <= {k.to.lower() for k in rel.keys}:
+        rel.cardinality = Cardinality.MANY_TO_ONE
+    else:
+        rel.cardinality = {
+            Cardinality.ONE_TO_MANY: Cardinality.MANY_TO_ONE,
+            Cardinality.MANY_TO_ONE: Cardinality.ONE_TO_MANY,
+        }.get(rel.cardinality, rel.cardinality)
+    return rel
+
+
 def remove_relationship(project: Project, id: UUID | str) -> Relationship:
     relationship = _relationship(project, id)
     project.model.relationships.remove(relationship)

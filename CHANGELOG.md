@@ -4,6 +4,17 @@
 
 **Added**
 
+- **What to do next.** A **Steps** panel, first on the canvas rail, and `murakumo next` list each
+  step from a new project to one that runs on its own (add a source, its tables, how it is fetched,
+  fetch and load, keys and relationships, verify, build, schedule), each checked against the
+  project as it is, with what to click, the command, and a button for the next one.
+- **Remove a source** from the canvas with its tables, their relationships and, if you like, its
+  sign-in in `.env`, as one change that undo brings back; `murakumo source remove NAME --tables`.
+- **A relationship drawn the wrong way round is named** (MK333): "contacts → parties is the wrong
+  way round: contactid is the key of contacts…", with **Reverse it** in Problems.
+- **Failed checks say what they mean**, in verify and build: "191 rows of contacts have a
+  contactid that no parties row has…", with what to do about it.
+
 - **Protobuf envelopes become a table per version.** A message that is only a `oneof` of other
   messages (`AccountDocument { oneof body { AccountDocumentV1 ... } }`) now imports as a table per
   choice, with that message's fields as real columns, after the fields the envelope shares (an
@@ -30,6 +41,14 @@
   JSON column reads the keys from the loaded data (an object's keys, nested ones too, or the
   names in a list of name/value pairs), with a type for each. The chosen ones become real columns
   of the staging view, usable as keys and in relationships; the raw table keeps the JSON.
+
+**Fixed**
+
+- **One-to-many relationships were checked from the wrong side**: `customers → loans (one to
+  many)` was tested as "every customer has a loan". Checks, foreign keys, made-up rows, the
+  semantic layer and Data Vault now always read a relationship from the side that holds the key.
+- **Columns picked from a sample were marked never empty** whenever the sample had a value in
+  every row, so real data failed `not_null` checks. Only keys, or columns you mark, are now.
 
 **Changed**
 

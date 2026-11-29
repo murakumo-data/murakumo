@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 
-import { api, ApiError, type BrowseSchema, type Connection, type ImportReport, type SourceInfo, type State } from './api'
+import { api, ApiError, type BrowseSchema, type Connection, type ImportReport, type SourceInfo, type SourceUsage, type State } from './api'
 import { UploadButton } from './Build'
 import { ConnectionEditor } from './Connection'
 import { SignIn } from './SignIn'
@@ -68,6 +68,7 @@ export function SourcesPanel({
 }) {
   const [view, setView] = useState<View>({ kind: 'list' })
   const [adding, setAdding] = useState(false)
+  const [removing, setRemoving] = useState<string | null>(null)
   // How each source's data is fetched (its connection, in murakumo.yaml), read with the stack.
   const [connections, setConnections] = useState<Record<string, Connection | null>>({})
   useEffect(() => {
@@ -151,17 +152,27 @@ export function SourcesPanel({
               <span className="muted small">
                 {s.tables} {s.tables === 1 ? 'table' : 'tables'}
               </span>
-              {state.editable && s.tables === 0 && (
+              {state.editable && (
                 <button
                   className="icon-button sources__remove"
                   aria-label={`Remove ${s.name}`}
-                  title={`Remove ${s.name} from murakumo.yaml`}
-                  onClick={() => run(() => api.removeSource(s.name))}
+                  title={`Remove ${s.name}…`}
+                  onClick={() => setRemoving(removing === s.name ? null : s.name)}
                 >
                   ×
                 </button>
               )}
             </div>
+            {removing === s.name && (
+              <RemoveSource
+                name={s.name}
+                run={run}
+                onDone={(text) => {
+                  setRemoving(null)
+                  if (text) onMessage(text)
+                }}
+              />
+            )}
             {s.from ? (
               <code className="sources__from">{s.from}</code>
             ) : connections[s.name] ? null : (
@@ -219,6 +230,66 @@ export function SourcesPanel({
             + Add source
           </button>
         ))}
+    </div>
+  )
+}
+
+/** What removing a source takes with it, shown before anything is removed. */
+function RemoveSource({ name, run, onDone }: { name: string; run: Run; onDone: (text?: string) => void }) {
+  const [usage, setUsage] = useState<SourceUsage | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [secrets, setSecrets] = useState(true)
+  useEffect(() => {
+    api.sourceUsage(name).then(setUsage, (e) => setError(e instanceof ApiError ? e.message : String(e)))
+  }, [name])
+  if (error) return <p className="stack__problem stack__problem--error">{error}</p>
+  if (!usage) return <p className="muted small">Looking at what it holds…</p>
+  const blocked = usage.used_by.length > 0
+  return (
+    <div className="sources__confirm" role="alertdialog" aria-label={`Remove ${name}`}>
+      <p className="small">
+        <strong>Remove {name}?</strong>{' '}
+        {usage.tables.length > 0
+          ? `Its ${usage.tables.length} ${usage.tables.length === 1 ? 'table' : 'tables'}${
+              usage.relationships ? ` and ${usage.relationships} ${usage.relationships === 1 ? 'relationship' : 'relationships'}` : ''
+            } go from the model too.`
+          : 'It has no tables on the canvas.'}{' '}
+        Undo brings it all back.
+      </p>
+      {usage.tables.length > 0 && (
+        <p className="muted small">
+          {usage.tables.slice(0, 8).join(', ')}
+          {usage.tables.length > 8 ? ` and ${usage.tables.length - 8} more` : ''}
+        </p>
+      )}
+      {blocked && (
+        <p className="stack__problem stack__problem--error">
+          Made from its tables: {usage.used_by.slice(0, 6).join(', ')}
+          {usage.used_by.length > 6 ? '…' : ''}. Change those first.
+        </p>
+      )}
+      {usage.secrets.length > 0 && (
+        <label className="row small">
+          <input type="checkbox" checked={secrets} onChange={(e) => setSecrets(e.target.checked)} /> Also forget its sign-in in .env (
+          {usage.secrets.join(', ')}); undo does not bring that back
+        </label>
+      )}
+      <div className="dialog__actions">
+        <button className="button button--small" onClick={() => onDone()}>
+          Cancel
+        </button>
+        <button
+          className="button button--small button--danger"
+          disabled={blocked}
+          onClick={async () => {
+            if (await run(() => api.removeSource(name, true, secrets && usage.secrets.length > 0))) {
+              onDone(`Removed ${name}${usage.tables.length ? ` and its ${usage.tables.length} tables` : ''}.`)
+            }
+          }}
+        >
+          Remove {name}
+        </button>
+      </div>
     </div>
   )
 }

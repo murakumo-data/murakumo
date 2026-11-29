@@ -366,6 +366,7 @@ something looks wrong). It exits with 1 on errors, or on warnings too with `--st
 | MK328 | warning | A `regex` rule on Synapse, which has no regular expressions |
 | MK329 | error | A `regex` rule's pattern is not a regular expression |
 | MK330 | warning | A `regex` rule's column has no `example` that matches: made-up data for `verify` cannot match a pattern |
+| MK333 | warning | A relationship is drawn the wrong way round: its join is on the key of the side it points from. **Reverse it** in Problems turns it round |
 | MK332 | error | A `from_json` column is not on a raw table, or its JSON column is missing, is itself unpacked, or is not JSON or text |
 | MK331 | warning | `quality.framework` names a tool Murakumo does not write rules for (it writes dbt_tests, great_expectations, soda) |
 | MK401 | error | An import would overwrite a table that belongs to another source or layer |
