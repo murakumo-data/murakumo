@@ -154,8 +154,7 @@ def test_case_when_columns_are_written_for_each_warehouse(tmp_path):
         **COUNTS,
         "attributes": [*COUNTS["attributes"], {"name": "big", "type": "boolean"}],
         "sql": (
-            "select Borough as borough, count(*) as zones, count(*) > 1 as big "
-            "from taxi_zone_lookup group by Borough"
+            "select Borough as borough, count(*) as zones, count(*) > 1 as big from taxi_zone_lookup group by Borough"
         ),
     }
     project = _project(tmp_path, zones, query)
