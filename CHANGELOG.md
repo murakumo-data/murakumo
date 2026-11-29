@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+**Fixed**
+
+- **A key file's path is found however it is typed** (Snowflake key pair, BigQuery service account):
+  in quotes (as Windows' Copy as path gives it), with `~`, `$HOME` or `%USERPROFILE%`, with
+  backslash-escaped spaces, or just its name (looked for in the project, then the home folder).
+  The full path is kept, so it works from anywhere. A wrong one says where it looked and lists
+  the key files on the computer; the `.pub` file, or the key pasted in place of its path, is
+  named as such.
+
 ## 1.4.0 (2026-11-29)
 
 **Added**

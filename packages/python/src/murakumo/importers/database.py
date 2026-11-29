@@ -279,6 +279,15 @@ def _signed(url: str) -> dict[str, str]:
         raise SourceUnavailable(str(exc)) from None
 
 
+def _key(text: str) -> str:
+    from murakumo import signin
+
+    try:
+        return signin.key_file(text)
+    except signin.SignInError as exc:
+        raise SourceUnavailable(f"the key file: {exc}") from None
+
+
 def _bigquery(url: str) -> tuple[list[Column], dict, list, dict, dict]:
     """A BigQuery project's datasets (or one), from each dataset's INFORMATION_SCHEMA."""
     v = _signed(url)
@@ -289,7 +298,7 @@ def _bigquery(url: str) -> tuple[list[Column], dict, list, dict, dict]:
     try:
         if v.get("auth") == "service_account":
             client = bigquery.Client.from_service_account_json(
-                os.path.expanduser(v["key_file"]), project=v["project"], location=v.get("location") or None
+                _key(v["key_file"]), project=v["project"], location=v.get("location") or None
             )
         else:
             client = bigquery.Client(project=v["project"], location=v.get("location") or None)
@@ -428,9 +437,7 @@ def check(url: str) -> dict[str, Any]:
             raise SourceUnavailable("BigQuery support is not installed: pip install 'murakumo[bigquery]'") from None
         try:
             if v.get("auth") == "service_account":
-                client = bigquery.Client.from_service_account_json(
-                    os.path.expanduser(v["key_file"]), project=v["project"]
-                )
+                client = bigquery.Client.from_service_account_json(_key(v["key_file"]), project=v["project"])
             else:
                 client = bigquery.Client(project=v["project"])
             if v.get("dataset"):

@@ -1511,7 +1511,7 @@ def create_app(root: Path, static: Path | None = None) -> FastAPI:
         from murakumo.importers.database import SourceUnavailable, check
 
         try:
-            url, keep = signin.build(name, body.kind, body.values)
+            url, keep = signin.build(name, body.kind, body.values, root)
         except signin.SignInError as exc:
             raise HTTPException(400, {"message": str(exc)}) from None
         with lock:
