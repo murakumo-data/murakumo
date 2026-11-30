@@ -560,3 +560,11 @@ def test_the_canvas_page_is_never_kept_stale(tmp_path):
     client = TestClient(create_app(project, web), base_url="http://localhost")
     assert client.get("/").headers["cache-control"] == "no-cache"
     assert "immutable" in client.get("/assets/index-abc.js").headers["cache-control"]
+
+
+def test_no_other_site_can_frame_the_canvas(client):
+    response = client.get("/api/state")
+    assert "frame-ancestors 'none'" in response.headers["content-security-policy"]
+    assert response.headers["x-frame-options"] == "DENY"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.headers["referrer-policy"] == "no-referrer"

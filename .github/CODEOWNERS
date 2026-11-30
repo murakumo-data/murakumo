@@ -1,0 +1,6 @@
+# Changes to how the project is built, released and published need the maintainer's review.
+/.github/                       @EmmanuelBoat
+/tools/                         @EmmanuelBoat
+/packages/python/pyproject.toml @EmmanuelBoat
+/packages/npm/                  @EmmanuelBoat
+/website/home/install.sh       @EmmanuelBoat

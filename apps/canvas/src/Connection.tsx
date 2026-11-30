@@ -5,6 +5,7 @@ import { clean, isDynamics, variableName } from './connection-names'
 import { api, type Connection, type DynamicsTable, type Job, type RequestResult, type SecretStatus, type State } from './api'
 import { SignIn, SavedBadge } from './SignIn'
 import { SourceTablePicker } from './SourceTables'
+import { BackBar } from './BackBar'
 
 type Run = (action: () => Promise<State>) => Promise<boolean>
 
@@ -232,9 +233,11 @@ export function ConnectionEditor({
   )
   return (
     <div className="sources connection">
-      <button className="link-button" onClick={choice === 'choose' || initial ? onBack : () => setChoice('choose')}>
-        ← {choice === 'choose' || initial ? 'All sources' : 'Something else'}
-      </button>
+      <BackBar
+        onBack={choice === 'choose' || initial ? onBack : () => setChoice('choose')}
+        label={choice === 'choose' || initial ? 'All sources' : 'Something else'}
+        title={source}
+      />
       <h3 className="section__title">Connect {source}</h3>
       {choice === 'choose' && <Choose onChoose={setChoice} />}
       {choice === 'dynamics' && (
