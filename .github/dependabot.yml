@@ -1,6 +1,11 @@
 # Keeps the pinned actions and the dependencies up to date, each as a pull request to review.
 # Security fixes come at once; everything else weekly, and only after a week on its registry, so
 # a hijacked release is usually caught and pulled before it reaches us.
+#
+# Updates are grouped so a normal week is a handful of pull requests, not one per package:
+# - security fixes: one pull request per folder;
+# - minor and patch updates: one pull request per folder, usually safe to merge once CI passes;
+# - major updates: one pull request per folder, to test on its own before merging.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -8,14 +13,41 @@ updates:
     schedule: { interval: weekly }
     cooldown: { default-days: 7 }
     groups:
-      actions: { patterns: ["*"] }
+      actions:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      actions-major:
+        patterns: ["*"]
+        update-types: [major]
+
   - package-ecosystem: uv
     directory: /packages/python
     schedule: { interval: weekly }
     cooldown: { default-days: 7 }
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 3
+    groups:
+      python-security:
+        applies-to: security-updates
+        patterns: ["*"]
+      python:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      python-major:
+        patterns: ["*"]
+        update-types: [major]
+
   - package-ecosystem: npm
     directory: /apps/canvas
     schedule: { interval: weekly }
     cooldown: { default-days: 7 }
-    open-pull-requests-limit: 5
+    open-pull-requests-limit: 3
+    groups:
+      canvas-security:
+        applies-to: security-updates
+        patterns: ["*"]
+      canvas:
+        patterns: ["*"]
+        update-types: [minor, patch]
+      canvas-major:
+        patterns: ["*"]
+        update-types: [major]
