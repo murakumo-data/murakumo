@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## 1.5.3 (2026-11-30)
 
+- Security updates: oauthlib 4.0.1, opentelemetry-api 1.45.2 and minimatch 11.0.10; the Databricks
+  extra now installs databricks-sql-connector 4.9.0 with dbt-databricks 1.13.1.
 - Adding, changing or removing a source no longer breaks the other sources' connections. Their
   `kind` was left out when `murakumo.yaml` was rewritten, so the change was refused with "unable to
   extract tag using discriminator 'kind'" (for example when adding a Snowflake source next to a
