@@ -51,8 +51,11 @@ def _jobs(project, plan: Plan) -> list[Job]:
         t.entity.name.lower(): g.name for g in plan.sources for t in g.tables if g.freshness or t.entity.freshness
     }
     stack = project.manifest.stack
-    fills = {t.lower(): d.name for d in project.manifest.sources if d.connection is not None for t in d.tables()}
-    kinds = {d.name: d.connection.kind for d in project.manifest.sources if d.connection is not None}
+    from murakumo.generate.ingestion import connected
+
+    with_data = connected(project)
+    fills = {t.lower(): d.name for d in with_data for t in d.tables()}
+    kinds = {d.name: d.connection.kind for d in with_data}  # type: ignore[union-attr]
     jobs = []
     for entry in resolve(project):
         sources = [

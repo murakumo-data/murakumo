@@ -67,6 +67,34 @@ on the source opens the form again later; a blank secret keeps the one already k
 one replaces it. Each teammate signs in once on their own machine, since `.env` is never
 committed. Then **Browse tables** to tick the tables to import.
 
+**Snowflake:**
+
+- **Fetching rows.** A signed-in Snowflake source also fetches its rows with that same sign-in, so
+  **Fetch data**, `murakumo ingest` and the generated pipelines need no second connection. Every
+  raw table of the source is read, found by name in the database. To choose tables, or to read one
+  with a SELECT, list them under a `snowflake` connection:
+
+  ```yaml
+  connection:
+    kind: snowflake
+    tables:
+      - table: orders
+        source: SALES.PUBLIC.ORDERS
+        incremental_column: UPDATED_AT
+  ```
+
+- **PrivateLink.** Type the account with `.privatelink`, such as `xy12345.eu-west-2.privatelink`,
+  or paste the PrivateLink URL; it is kept as given.
+- **Signing in once.** The canvas keeps one connection open while it runs, so it doesn't sign in
+  again for every request.
+  - Browser SSO caches its token, so the browser opens once, not on every run. This needs an
+    admin to run `alter account set allow_id_token = true`.
+  - A password with MFA sends one push and then caches a token. This needs
+    `alter account set allow_client_mfa_caching = true`.
+  - A key pair never prompts, so it suits scheduled runs.
+- **Changing your sign-in.** Signing in again, or changing `.env` from the terminal, takes effect
+  in a canvas that is already open.
+
 BigQuery needs `murakumo[bigquery]` and Databricks `murakumo[databricks]`; PostgreSQL and
 Redshift both need `murakumo[postgres]`.
 

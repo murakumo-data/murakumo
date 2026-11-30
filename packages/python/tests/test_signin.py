@@ -82,7 +82,13 @@ def test_a_snowflake_sign_in_never_reads_the_shells_variables(monkeypatch):
     for name, value in keep.items():
         monkeypatch.setenv(name, value)
     settings = snowflake.settings(url)
-    assert settings == {"account": "ACC", "user": "ama", "database": "DB", "password": "mine"}
+    assert settings == {
+        "account": "ACC",
+        "user": "ama",
+        "database": "DB",
+        "password": "mine",
+        "client_request_mfa_token": True,
+    }
     monkeypatch.delenv("CRM_SNOWFLAKE_PASSWORD")
     with pytest.raises(snowflake.SnowflakeUnavailable, match="CRM_SNOWFLAKE_PASSWORD"):
         snowflake.settings(url)

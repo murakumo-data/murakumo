@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased
+
+- A new look for the canvas: one set of design tokens, tables with solid coloured headers, sharper
+  corners, a navy top bar and a grid background, in light and dark.
+- Snowflake PrivateLink accounts keep `.privatelink` (it was removed, so the sign-in went to the
+  public endpoint, or failed).
+- A Snowflake source signed in from the canvas now fetches its rows with that sign-in: **Fetch
+  data** and `murakumo ingest` work without a second connection (`kind: snowflake`, written for
+  you; list its tables to choose them).
+- Fewer Snowflake sign-ins:
+  - The canvas keeps one connection open, so it doesn't sign in for every request.
+  - Browser SSO and MFA tokens are cached (with the account's `allow_id_token` /
+    `allow_client_mfa_caching`).
+  - Signing in again, or changing `.env` from the terminal, takes effect in an open canvas.
+- Sources: every view has a **Back** bar that stays at the top as you scroll, and **Esc** goes back
+  to the list of sources.
+- Security:
+  - Every GitHub Action is pinned to a commit.
+  - Release builds use no caches, publish only tags on `main`, and pin npm.
+  - Checkouts keep no token on disk.
+  - Dependabot (with a week's cooldown), zizmor and CodeQL run on pull requests.
+  - CODEOWNERS covers build and release files.
+  - The canvas server forbids framing by other sites.
+  - SECURITY.md says how releases are protected and how to check one.
+
 ## 1.5.1 (2026-11-29)
 
 - Repeated rows in the inspector: Keep all, Distinct (drop rows that repeat another in every column,

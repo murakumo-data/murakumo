@@ -29,3 +29,37 @@ The latest release is the supported one.
 - **AI features are off until you turn them on**, use your own model provider key from an
   environment variable, and send the model (names, types, descriptions), never rows of data,
   unless you ask for a column's sample values.
+
+## How releases are protected
+
+- **No publishing tokens exist.** PyPI and npm releases use trusted publishing: each registry
+  accepts a release only from this repository's release workflow, through a short-lived OIDC
+  token. A release also has to be approved in the `pypi` environment, and its tag must be a commit
+  on `main`.
+- **Every third-party action is pinned to a commit**, not a tag such as `@v4` that its owner, or
+  someone who takes over their account, could move. Dependabot proposes updates as pull requests,
+  a week after each release.
+- **Release builds use no caches**, so nothing written by another run can change what ships.
+- **Workflows have read-only permissions** by default, never keep the checkout's token on disk,
+  and are checked on every pull request by [zizmor](https://docs.zizmor.sh). CodeQL scans the
+  Python and TypeScript code and the workflows.
+- **Build, release and publishing files need the maintainer's review** (`.github/CODEOWNERS`).
+
+## Checking a release yourself
+
+Each release carries provenance: a signed statement of which repository, commit and workflow built
+it.
+
+```bash
+npm audit signatures
+```
+
+That checks the npm package. On PyPI, the release's **Provenance** section shows the same for
+each file.
+
+## The canvas in your browser
+
+Besides the checks above, the canvas server tells the browser that no other site may show it in a
+frame. That stops a page from loading it invisibly and tricking your clicks into it. It also
+refuses to have its responses read as another file type, and never sends its address to links
+you open.

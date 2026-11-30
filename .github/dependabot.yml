@@ -1,0 +1,21 @@
+# Keeps the pinned actions and the dependencies up to date, each as a pull request to review.
+# Security fixes come at once; everything else weekly, and only after a week on its registry, so
+# a hijacked release is usually caught and pulled before it reaches us.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    groups:
+      actions: { patterns: ["*"] }
+  - package-ecosystem: uv
+    directory: /packages/python
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    open-pull-requests-limit: 5
+  - package-ecosystem: npm
+    directory: /apps/canvas
+    schedule: { interval: weekly }
+    cooldown: { default-days: 7 }
+    open-pull-requests-limit: 5

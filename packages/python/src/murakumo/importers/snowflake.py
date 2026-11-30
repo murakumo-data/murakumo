@@ -23,7 +23,9 @@ Names with any lower-case letter were created quoted and keep their exact spelli
 
 from __future__ import annotations
 
+import hashlib
 import os
+import threading
 from collections import defaultdict
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -61,8 +63,10 @@ def _own(url: str) -> dict[str, Any]:
             values["private_key_file_pwd"] = v["passphrase"]
     elif v.get("auth") == "sso":
         values["authenticator"] = "externalbrowser"
+        values["client_store_temporary_credential"] = True  # the browser opens once, not every time
     else:
         values["password"] = v.get("password")
+        values["client_request_mfa_token"] = True  # one MFA push, then a cached token
     return {k: v for k, v in values.items() if v}
 
 
@@ -100,17 +104,85 @@ def settings(url: str = "snowflake://") -> dict[str, Any]:
     return {k: v for k, v in values.items() if v}
 
 
+class _Shared:
+    """A connection kept open for this process and handed out again: closing it only gives it
+    back. The canvas asks Snowflake many things in a row; signing in for each would open the
+    browser (SSO) or send an MFA push every time."""
+
+    def __init__(self, connection: Any):
+        self._connection = connection
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._connection, name)
+
+    def close(self) -> None:
+        pass
+
+
+_OPEN: dict[str, Any] = {}
+_OPEN_LOCK = threading.Lock()
+
+
+def _key(params: dict[str, Any]) -> str:
+    return hashlib.sha256(repr(sorted((k, str(v)) for k, v in params.items())).encode()).hexdigest()
+
+
 def connect(url: str = "snowflake://", **overrides: Any) -> Any:
     try:
         import snowflake.connector
     except ImportError:
         raise SnowflakeUnavailable("Snowflake support is not installed: pip install 'murakumo[snowflake]'") from None
     params = {**settings(url), **overrides}
-    try:
-        return snowflake.connector.connect(login_timeout=30, network_timeout=120, **params)
-    except snowflake.connector.errors.Error as exc:
-        message = str(exc).strip().splitlines()[0]
-        raise SnowflakeUnavailable(f"cannot connect to Snowflake account {params.get('account')}: {message}") from None
+    key = _key(params)
+    with _OPEN_LOCK:
+        kept = _OPEN.get(key)
+        if kept is not None:
+            try:
+                if not kept.is_closed():
+                    return _Shared(kept)
+            except Exception:  # noqa: BLE001 - a connection that cannot say is not reused
+                pass
+            _OPEN.pop(key, None)
+        try:
+            connection = snowflake.connector.connect(
+                login_timeout=60, network_timeout=120, client_session_keep_alive=True, **params
+            )
+        except snowflake.connector.errors.Error as exc:
+            message = str(exc).strip().splitlines()[0]
+            raise SnowflakeUnavailable(
+                f"cannot connect to Snowflake account {params.get('account')}: {explain(message)}"
+            ) from None
+        _OPEN[key] = connection
+        return _Shared(connection)
+
+
+def forget() -> None:
+    """Close the kept connections: after signing in again, the next connect uses the new sign-in."""
+    with _OPEN_LOCK:
+        for connection in _OPEN.values():
+            try:
+                connection.close()
+            except Exception:  # noqa: BLE001
+                pass
+        _OPEN.clear()
+
+
+def explain(message: str) -> str:
+    """What to do about the connector's commonest refusals."""
+    lower = message.lower()
+    if "id_token" in lower or "allow_id_token" in lower:
+        return message + (
+            " (to stop the browser opening each time, an admin can run: alter account set allow_id_token = true)"
+        )
+    if "mfa" in lower and "cach" in lower:
+        return message + (
+            " (to send one MFA push, not one per sign-in: alter account set allow_client_mfa_caching = true)"
+        )
+    if "privatelink" in lower or "could not resolve" in lower or "name or service not known" in lower:
+        return message + (
+            " (for PrivateLink, include .privatelink in the account and connect from inside your network)"
+        )
+    return message
 
 
 def check(url: str) -> dict[str, Any]:

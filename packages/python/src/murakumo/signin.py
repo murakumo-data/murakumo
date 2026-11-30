@@ -73,7 +73,8 @@ KINDS: dict[str, Kind] = {
                 Field(
                     "account",
                     "Account",
-                    "e.g. MYORG-MYACCOUNT, xy12345.eu-west-2.aws, or the URL you sign in at",
+                    "e.g. MYORG-MYACCOUNT, xy12345.eu-west-2.aws, or xy12345.eu-west-2.privatelink",
+                    help="As in any Snowflake client, or the URL you sign in at. Keep .privatelink for PrivateLink.",
                 ),
                 Field("database", "Database", "e.g. ANALYTICS"),
                 Field("warehouse", "Warehouse", "your user’s default", required=False),
@@ -226,7 +227,9 @@ def _clean(kind: Kind, values: dict[str, str]) -> dict[str, str]:
         if "://" in text:
             text = urlsplit(text).netloc
         text = text.split("/")[0]
-        for suffix in (".snowflakecomputing.com", ".privatelink"):
+        # The connector adds .snowflakecomputing.com itself; .privatelink stays, or it would sign in
+        # over the public internet (or not at all, where only PrivateLink is allowed).
+        for suffix in (".snowflakecomputing.com", ".snowflakecomputing.cn"):
             if text.lower().endswith(suffix):
                 text = text[: -len(suffix)]
         values["account"] = text

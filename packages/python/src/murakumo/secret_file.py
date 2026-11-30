@@ -61,14 +61,20 @@ def read(root: Path) -> dict[str, str]:
         return {}
 
 
+_FROM_FILE: dict[str, str] = {}  # what load() put in the environment, so a changed .env wins over it
+
+
 def load(root: Path) -> list[str]:
-    """Put the file's variables into this process's environment, except those already set there.
-    Returns the names it set."""
+    """Put the file's variables into this process's environment, except those set there some other
+    way (the shell's win). A value changed in the file since it was loaded is updated, so a canvas
+    left running picks up a sign-in made from the terminal. Returns the names it set."""
     added = []
     for name, value in read(root).items():
-        if name not in os.environ:
+        if name not in os.environ or (name in _FROM_FILE and os.environ[name] == _FROM_FILE[name]):
+            if os.environ.get(name) != value:
+                added.append(name)
             os.environ[name] = value
-            added.append(name)
+            _FROM_FILE[name] = value
     return added
 
 

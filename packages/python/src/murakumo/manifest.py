@@ -297,6 +297,24 @@ class DatabaseConnection(Section):
     tables: list[Query] = Field(default_factory=list)
 
 
+class SnowflakeTable(Section):
+    table: Name  # the raw table it fills
+    source: str | None = None  # schema.table, or a SELECT; by default found by the table's name
+    schema_: str | None = Field(default=None, alias="schema")  # where to look for it by name
+    name: str | None = None  # its name in Snowflake, when it differs from the table's
+    incremental_column: str | None = None
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+
+class SnowflakeConnection(Section):
+    """Rows from Snowflake, signed in as the source was in the canvas (its ``from:`` line): no
+    second URL to keep. Written by Murakumo for a signed-in source; listed by hand to choose tables
+    or give a SELECT."""
+
+    kind: Literal["snowflake"] = "snowflake"
+    tables: list[SnowflakeTable] = Field(default_factory=list)
+
+
 class AwsSignIn(Section):
     """How a source signs in to AWS (its S3 folder, its MSK cluster): only names of variables in
     .env, and what is shared. Without one, whatever the machine is signed in with is used."""
@@ -362,7 +380,13 @@ class KafkaConnection(Section):
 
 
 Connection = Annotated[
-    RestConnection | SftpConnection | DatabaseConnection | FilesConnection | ProtobufConnection | KafkaConnection,
+    RestConnection
+    | SftpConnection
+    | DatabaseConnection
+    | SnowflakeConnection
+    | FilesConnection
+    | ProtobufConnection
+    | KafkaConnection,
     Field(discriminator="kind"),
 ]
 
@@ -386,6 +410,7 @@ class SourceDeclaration(Section):
             "rest": lambda: c.endpoints,
             "sftp": lambda: c.files,
             "database": lambda: c.tables,
+            "snowflake": lambda: c.tables,
             "files": lambda: c.files,
             "protobuf": lambda: c.messages,
             "kafka": lambda: c.topics,
