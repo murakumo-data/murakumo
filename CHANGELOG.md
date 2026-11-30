@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Adding, changing or removing a source no longer breaks the other sources' connections. Their
+  `kind` was left out when `murakumo.yaml` was rewritten, so the change was refused with "unable to
+  extract tag using discriminator 'kind'" (for example when adding a Snowflake source next to a
+  REST API).
+
 ## 1.5.2 (2026-11-30)
 
 - A new look for the canvas: one set of design tokens, tables with solid coloured headers, sharper

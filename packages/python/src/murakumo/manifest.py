@@ -401,6 +401,14 @@ class SourceDeclaration(Section):
     ingestion: Ingestion = Field(default_factory=Ingestion)
     connection: Connection | None = None
 
+    def entry(self) -> dict[str, Any]:
+        """This source as murakumo.yaml writes it: no default values, but always the connection's
+        ``kind``, which is a default too, and without which the connection cannot be read back."""
+        data = self.model_dump(mode="json", by_alias=True, exclude_defaults=True)
+        if self.connection is not None:
+            data["connection"] = {"kind": self.connection.kind, **data.get("connection", {})}
+        return data
+
     def tables(self) -> list[str]:
         """The raw tables the connection fills."""
         c = self.connection

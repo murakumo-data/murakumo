@@ -303,6 +303,8 @@ def entity_path(root: Path, entity: Entity) -> Path:
 
 def save_manifest(root: Path, manifest: Manifest) -> None:
     data = manifest.model_dump(mode="json", by_alias=True, exclude_defaults=True)
+    if manifest.sources:
+        data["sources"] = [s.entry() for s in manifest.sources]
     data = {"version": manifest.version, **data}
     _write(root / MANIFEST_FILE, data)
 

@@ -153,3 +153,25 @@ def test_a_signed_in_source_fetches_its_rows_with_the_same_sign_in(tmp_path, fak
     ]
     assert rows[0] == {"order_id": 1, "Status": "open"}  # ORDER_ID as the import named it
     assert fake_snowflake[0]["client_request_mfa_token"] is True
+
+
+def test_adding_a_source_keeps_the_other_sources_connections(tmp_path):
+    """Adding a source rewrites the sources list; an existing connection kept its fields but lost
+    its kind (a default), so the file could not be read: "unable to extract tag using 'kind'"."""
+    from murakumo import sources, stack
+
+    project = init_project(tmp_path / "taxi")
+    api = {"kind": "rest", "base_url": "https://api.example.com", "endpoints": [{"table": "loans", "path": "/loans"}]}
+    stack.set_connection(project, "crm", api)
+    project = load_project(project.root).project
+
+    sources.set_from(project, "sales", "introspect:snowflake://ACC/DB?user_env=SALES_USER")
+    sources.add_source(project, "files", "csv", "data/files.csv")
+    loaded = load_project(project.root)
+    assert not [d for d in loaded.diagnostics if d.severity == "error"], loaded.diagnostics
+    crm = next(s for s in loaded.project.manifest.sources if s.name == "crm")
+    assert crm.connection is not None and crm.connection.kind == "rest"
+
+    sources.remove_source(loaded.project, "files")
+    written = yaml.safe_load((project.root / "murakumo.yaml").read_text())
+    assert next(s for s in written["sources"] if s["name"] == "crm")["connection"]["kind"] == "rest"
