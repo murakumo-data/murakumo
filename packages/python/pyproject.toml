@@ -57,7 +57,7 @@ canvas = ["fastapi>=0.115", "uvicorn>=0.32"]
 # Run the pipeline as Polars jobs: `murakumo run --engine polars`.
 polars = ["polars>=1.0", "duckdb>=1.1", "pyarrow>=15"]
 # Run the pipeline as PySpark jobs: `murakumo run --engine pyspark`. jdk4py brings a Java runtime.
-pyspark = ["pyspark>=3.5,<4; python_version < '3.13'", "jdk4py>=21,<22", "duckdb>=1.1", "polars>=1.0", "pyarrow>=15"]
+pyspark = ["pyspark>=3.5,<4; python_version < '3.13'", "jdk4py>=21,<26", "duckdb>=1.1", "polars>=1.0", "pyarrow>=15"]
 
 [project.urls]
 Homepage = "https://murakumo.ai"
