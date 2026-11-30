@@ -143,6 +143,10 @@ def connect(url: str = "snowflake://", **overrides: Any) -> Any:
             except Exception:  # noqa: BLE001 - a connection that cannot say is not reused
                 pass
             _OPEN.pop(key, None)
+        import warnings
+
+        # Newer connectors warn that a logout default will change; it does not affect reading.
+        warnings.filterwarnings("ignore", message=".*enable_server_session_keep_alive_auto_detection.*")
         try:
             connection = snowflake.connector.connect(
                 login_timeout=60, network_timeout=120, client_session_keep_alive=True, **params

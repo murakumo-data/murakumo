@@ -199,6 +199,15 @@ export function SourcesPanel({
                 <button className="button button--small" onClick={() => setView({ kind: 'connect', name: s.name })}>
                   {connections[s.name] ? 'Connection' : 'Connect…'}
                 </button>
+                {(connections[s.name] || fetched.includes(s.name)) && (
+                  <button
+                    className="button button--small"
+                    title={`Fetch what is new from ${s.name} only, then load it into its raw tables`}
+                    onClick={() => startJob('ingest', { source: s.name, load: true })}
+                  >
+                    Fetch and load
+                  </button>
+                )}
                 {SIGNIN.includes(s.kind ?? '') && (
                   <button className="button button--small" onClick={() => setView({ kind: 'signin', name: s.name })}>
                     Sign-in

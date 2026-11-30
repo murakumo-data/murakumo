@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Rows fetched from a signed-in Snowflake source are loaded. `murakumo ingest --load` (and **Fetch
+  and load** on the canvas) fetched them, then failed with "'SnowflakeConnection' object has no
+  attribute 'location'" while writing the guide's "try it by hand" step, so nothing was loaded. The
+  guide now shows how to read the source with the Snowflake connector, and names its sign-in's
+  variables.
+- Sources: every source Murakumo fetches has its own **Fetch and load** button, which fetches that
+  source only. **Load raw data** fetches only the source whose tables are not loaded yet, when that
+  is one source, instead of every source again.
+- The Snowflake connector's warning about a future logout default is no longer shown.
+
 ## 1.5.3 (2026-11-30)
 
 - Security updates: oauthlib 4.0.1, opentelemetry-api 1.45.2 and minimatch 11.0.10; the Databricks
