@@ -131,7 +131,7 @@ def add_source(project: Project, name: str, kind: str, location: str) -> SourceD
     if _declaration(project, name) or project.model.source(name):
         raise SourceError(f"source {name!r} already exists")
     declaration = SourceDeclaration.model_validate({"name": name, "from": from_line(kind, location)})
-    entries = [s.model_dump(by_alias=True, exclude_defaults=True) for s in project.manifest.sources]
+    entries = [s.entry() for s in project.manifest.sources]
     entries.append({"name": declaration.name, "from": declaration.from_})
     try:
         project.manifest = write_section(project.root, ("sources",), entries)
@@ -145,7 +145,7 @@ def set_from(project: Project, name: str, line: str) -> SourceDeclaration:
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
         raise SourceError(f"{name!r} is not a valid name: use letters, digits and underscores")
     existing = _declaration(project, name)
-    entries = [s.model_dump(by_alias=True, exclude_defaults=True) for s in project.manifest.sources]
+    entries = [s.entry() for s in project.manifest.sources]
     if existing is None:
         entries.append({"name": name, "from": line})
     else:
@@ -236,9 +236,7 @@ def remove_source(project: Project, name: str, with_tables: bool = False) -> str
         for table in usage["tables"]:
             remove_entity(project, table)
     if declaration is not None:
-        entries = [
-            s.model_dump(by_alias=True, exclude_defaults=True) for s in project.manifest.sources if s is not declaration
-        ]
+        entries = [s.entry() for s in project.manifest.sources if s is not declaration]
         try:
             project.manifest = write_section(project.root, ("sources",), entries)
         except ManifestEditError as exc:
