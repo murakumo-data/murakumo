@@ -1711,7 +1711,7 @@ function Canvas() {
             minZoom={0.1}
             colorMode={theme}
           >
-            <Background variant={BackgroundVariant.Dots} gap={20} size={1.2} />
+            <Background variant={BackgroundVariant.Lines} gap={24} lineWidth={1} />
             <Controls position="bottom-left" showInteractive={false}>
               <ControlButton
                 onClick={() => {

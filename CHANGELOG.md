@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- A new look for the canvas: one set of design tokens, tables with solid coloured headers, sharper
+  corners, a navy top bar and a grid background, in light and dark.
 - Snowflake PrivateLink accounts keep `.privatelink` (it was removed, so the sign-in went to the
   public endpoint, or failed).
 - A Snowflake source signed in from the canvas now fetches its rows with that sign-in: **Fetch
