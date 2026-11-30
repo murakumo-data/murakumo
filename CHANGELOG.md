@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.2 (2026-11-30)
 
 - A new look for the canvas: one set of design tokens, tables with solid coloured headers, sharper
   corners, a navy top bar and a grid background, in light and dark.
