@@ -712,6 +712,21 @@ def create_app(root: Path, static: Path | None = None) -> FastAPI:
         return await call_next(request)
 
     @app.middleware("http")
+    async def security_headers(request, call_next):
+        """No other site may show the canvas in a frame (and trick clicks into it), sniff its
+        responses as another type, or learn its address from a link."""
+        response = await call_next(request)
+        response.headers.setdefault(
+            "Content-Security-Policy", "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'"
+        )
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+        response.headers.setdefault("Cross-Origin-Resource-Policy", "same-origin")
+        return response
+
+    @app.middleware("http")
     async def preview_header(request, call_next):
         token = PREVIEW.set(request.headers.get(PREVIEW_HEADER) == "1")
         try:
@@ -1577,6 +1592,10 @@ def create_app(root: Path, static: Path | None = None) -> FastAPI:
                     secret_file.save(root, variable, value)
             except secret_file.SecretError as exc:
                 raise HTTPException(400, {"message": str(exc)}) from None
+        if body.kind == "snowflake":  # signing in again: the kept connection used the old sign-in
+            from murakumo.importers import snowflake
+
+            snowflake.forget()
         try:
             signed = check(url)
         except SourceUnavailable as exc:

@@ -245,6 +245,18 @@ def test(project: Project, source: str) -> list[str]:
                         sql = f"select * from {sql}"
                     connection.execute(sqlalchemy.text(f"select 1 from ({sql}) as source where 1 = 0"))
                     lines.append(f"{query.table}: {query.source} is readable")
+        elif c.kind == "snowflake":
+            settings_ = settings(project, declaration)["connection"]
+            connection = extract._snowflake_connection(settings_)
+            try:
+                cursor = connection.cursor()
+                for query in settings_.get("tables", []):
+                    where = extract._snowflake_table(cursor, query, settings_.get("database"))
+                    sql = where if where.lstrip().lower().startswith("select") else f"select * from {where}"
+                    cursor.execute(f"select 1 from ({sql}) as source where 1 = 0")
+                    lines.append(f"{query['table']}: {where} is readable")
+            finally:
+                connection.close()
         elif c.kind == "sftp":
             try:
                 import paramiko

@@ -5613,3 +5613,34 @@ button.mapping__sources code {
 
 .issue__fix { margin: 4px 0 6px 8px; }
 .issue-style { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+
+/* The way back to the list of sources, kept in view while the pane scrolls. */
+.back-bar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: -4px 0 8px;
+  padding: 6px 0;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.back-bar__button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px 3px 6px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.back-bar__button:hover { border-color: var(--accent); color: var(--accent); }
+.back-bar__button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.back-bar__title { min-width: 0; overflow: hidden; color: var(--text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }

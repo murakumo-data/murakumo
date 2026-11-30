@@ -709,6 +709,108 @@ def extract_database(settings: dict[str, Any], landing: Landing, state: dict[str
     return done
 
 
+def _snowflake_connection(c: dict[str, Any]):
+    """A Snowflake connection signed in the way the source was in the canvas: password, key pair or
+    browser (SSO). Shared values are in the settings; your user and secrets in the variables they
+    name. SSO and MFA tokens are cached, so a browser opens once, not on every run."""
+    try:
+        import snowflake.connector  # type: ignore[import-not-found]
+    except ImportError:
+        raise ExtractError("Snowflake needs its connector: pip install snowflake-connector-python") from None
+    params: dict[str, Any] = {
+        "account": c["account"],
+        "user": secret(c.get("user_env"), "the Snowflake user"),
+        "database": c.get("database"),
+        "warehouse": c.get("warehouse"),
+        "role": c.get("role"),
+        "login_timeout": 60,
+        "network_timeout": 600,
+        "client_session_keep_alive": True,
+    }
+    auth = c.get("auth") or "password"
+    if auth == "key_pair":
+        params["authenticator"] = "SNOWFLAKE_JWT"
+        params["private_key_file"] = os.path.expanduser(secret(c.get("private_key_path_env"), "the private key file"))
+        if c.get("passphrase_env") and os.environ.get(c["passphrase_env"]):
+            params["private_key_file_pwd"] = os.environ[c["passphrase_env"]]
+    elif auth == "sso":
+        params["authenticator"] = "externalbrowser"
+        params["client_store_temporary_credential"] = True
+    else:
+        params["password"] = secret(c.get("password_env"), "the Snowflake password")
+        params["client_request_mfa_token"] = True
+    try:
+        return snowflake.connector.connect(**{k: v for k, v in params.items() if v not in (None, "")})
+    except snowflake.connector.errors.Error as exc:
+        message = str(exc).strip().splitlines()[0]
+        raise ExtractError(f"cannot sign in to Snowflake account {c['account']}: {message}") from None
+
+
+def _fold(name: str) -> str:
+    """``C_CUSTKEY`` -> ``c_custkey``, as the import named it; ``MixedCase`` stays as it is."""
+    return name.lower() if name == name.upper() else name
+
+
+def _snowflake_table(cursor: Any, query: dict[str, Any], database: str | None) -> str:
+    """Where a table is: its ``source`` when given, or found by name in the database."""
+    if query.get("source"):
+        return query["source"]
+    name = query["table"]
+    cursor.execute(
+        "select table_schema, table_name from information_schema.tables"
+        " where lower(table_name) = lower(%s) and table_schema <> 'INFORMATION_SCHEMA'",
+        (query.get("name") or name,),
+    )
+    found = cursor.fetchall()
+    if query.get("schema"):
+        found = [f for f in found if f[0].lower() == query["schema"].lower()]
+    if not found:
+        raise ExtractError(f"{name}: no such table in Snowflake database {database}")
+    if len(found) > 1:
+        options = ", ".join(f"{s}.{t}" for s, t in found)
+        raise ExtractError(f"{name}: more than one table has that name ({options}); set its source to one")
+    schema, table = found[0]
+    return '"' + schema.replace('"', '""') + '"."' + table.replace('"', '""') + '"'
+
+
+def extract_snowflake(settings: dict[str, Any], landing: Landing, state: dict[str, Any], only: str | None):
+    c = settings["connection"]
+    connection = _snowflake_connection(c)
+    done = {}
+    try:
+        cursor = connection.cursor()
+        for query in c.get("tables") or []:
+            table = query["table"]
+            if only and table != only:
+                continue
+            table_state = state.setdefault(table, {})
+            source = _snowflake_table(cursor, query, c.get("database"))
+            sql = source if source.lstrip().lower().startswith("select") else f"select * from {source}"
+            column, latest, bind = query.get("incremental_column"), table_state.get("watermark"), ()
+            if column and latest is not None:
+                sql = f"select * from ({sql}) as source where {column} > %s order by {column}"
+                bind = (latest,)
+            cursor.execute(sql, bind)
+            names = [_fold(d[0]) for d in cursor.description]
+            writer = Writer(landing, table)
+            while True:
+                batch = cursor.fetchmany(10_000)
+                if not batch:
+                    break
+                for row in batch:
+                    record = dict(zip(names, row))
+                    writer.add(record)
+                    if column:
+                        latest = _latest(latest, record.get(_fold(column), record.get(column)))
+            writer.flush()
+            if latest is not None:
+                table_state["watermark"] = latest
+            done[table] = (writer.count, writer.files)
+    finally:
+        connection.close()
+    return done
+
+
 # Protobuf -----------------------------------------------------------------------------------------
 
 
@@ -998,6 +1100,7 @@ KINDS = {
     "files": extract_files,
     "sftp": extract_sftp,
     "database": extract_database,
+    "snowflake": extract_snowflake,
     "protobuf": extract_protobuf,
     "kafka": extract_kafka,
 }
@@ -1084,7 +1187,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     for table, (count, files) in done.items():
-        unit = "row(s)" if settings["connection"]["kind"] in {"rest", "database", "protobuf", "kafka"} else "file(s)"
+        unit = (
+            "row(s)"
+            if settings["connection"]["kind"] in {"rest", "database", "snowflake", "protobuf", "kafka"}
+            else "file(s)"
+        )
         print(f"{settings['source']}.{table}: {count} new {unit}, {len(files)} file(s) landed")
     return 0
 

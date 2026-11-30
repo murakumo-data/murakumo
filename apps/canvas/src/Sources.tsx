@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 
+import { BackBar } from './BackBar'
+
 import { api, ApiError, type BrowseSchema, type Connection, type ImportReport, type SourceInfo, type SourceUsage, type State } from './api'
 import { UploadButton } from './Build'
 import { ConnectionEditor } from './Connection'
@@ -71,9 +73,13 @@ export function SourcesPanel({
   const [removing, setRemoving] = useState<string | null>(null)
   // How each source's data is fetched (its connection, in murakumo.yaml), read with the stack.
   const [connections, setConnections] = useState<Record<string, Connection | null>>({})
+  const [fetched, setFetched] = useState<string[]>([]) // with a connection, or signed in to Snowflake
   useEffect(() => {
     api.stack().then(
-      (info) => setConnections(Object.fromEntries(info.sources.map((s) => [s.name, s.connection]))),
+      (info) => {
+        setConnections(Object.fromEntries(info.sources.map((s) => [s.name, s.connection])))
+        setFetched(info.connected)
+      },
       () => {},
     )
   }, [state.revision, view.kind])
@@ -116,9 +122,7 @@ export function SourcesPanel({
   if (view.kind === 'reimport') {
     return (
       <div className="sources">
-        <button className="link-button" onClick={() => setView({ kind: 'list' })}>
-          ← All sources
-        </button>
+        <BackBar onBack={() => setView({ kind: 'list' })} title={view.source.name} />
         <h3 className="section__title">Re-import {view.source.name}</h3>
         <p className="muted small">
           Reads <code>{view.source.from}</code> again and shows what would change in the model.
@@ -184,6 +188,10 @@ export function SourcesPanel({
             {connections[s.name] ? (
               <span className="small">
                 Fetched by Murakumo: <span className="badge badge--neutral">{connections[s.name]!.kind}</span>
+              </span>
+            ) : fetched.includes(s.name) ? (
+              <span className="small">
+                Fetched by Murakumo with its sign-in: <span className="badge badge--neutral">{s.kind}</span>
               </span>
             ) : null}
             {state.editable && (
@@ -424,9 +432,7 @@ function Browser({ source, run, onBack, onMessage }: BrowserProps) {
 
   return (
     <div className="sources">
-      <button className="link-button" onClick={onBack}>
-        ← All sources
-      </button>
+      <BackBar onBack={onBack} title={source.name} />
       <h3 className="section__title">Tables in {source.name}</h3>
       <code className="sources__from">{source.from}</code>
       {!schemas && (

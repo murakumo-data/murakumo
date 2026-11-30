@@ -1,6 +1,7 @@
 import { Check } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { api, type SecretStatus, type SignedIn, type SignInField, type SignInForm, type State } from './api'
+import { BackBar } from './BackBar'
 
 type Run = (action: () => Promise<State>) => Promise<boolean>
 
@@ -68,11 +69,7 @@ export function SignIn({
   if (!form) {
     return (
       <div className={embedded ? undefined : 'sources'}>
-        {onBack && (
-          <button className="link-button" onClick={onBack}>
-            ← All sources
-          </button>
-        )}
+        {onBack && <BackBar onBack={onBack} title={source} />}
         {error ? <p className="stack__problem stack__problem--error">{error}</p> : <p className="muted small">Loading…</p>}
       </div>
     )
@@ -103,11 +100,7 @@ export function SignIn({
 
   return (
     <div className={embedded ? undefined : 'sources'}>
-      {onBack && (
-        <button className="link-button" onClick={onBack}>
-          ← All sources
-        </button>
-      )}
+      {onBack && <BackBar onBack={onBack} title={source} />}
       {!embedded && (
         <h3 className="section__title">
           Sign in to {form.label}: {source}
