@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Tables you import now land together where you are looking on the canvas (or right beside the
+  other tables if that space is taken), in a compact block rather than one long column under
+  everything else. The canvas moves to them, and they come selected, so you can drag them together
+  or press **Arrange**.
 - Rows fetched from a signed-in Snowflake source are loaded. `murakumo ingest --load` (and **Fetch
   and load** on the canvas) fetched them, then failed with "'SnowflakeConnection' object has no
   attribute 'location'" while writing the guide's "try it by hand" step, so nothing was loaded. The

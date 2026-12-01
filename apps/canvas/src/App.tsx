@@ -293,6 +293,7 @@ function Canvas() {
   const showMessage = useCallback((text: string, tone: 'info' | 'error') => setMessage({ text, tone }), [])
   const generatedRevision = useRef<string | undefined>(undefined)
   const positions = useRef<Record<string, Position>>({})
+  const arrivedRef = useRef<string[]>([]) // tables just added, to bring into view
   const refreshTimer = useRef<number | undefined>(undefined)
 
   useEffect(() => {
@@ -580,8 +581,19 @@ function Canvas() {
   // Rebuild the nodes from the model, keeping positions the user has dragged to.
   useEffect(() => {
     if (!state) return
-    const placed = placeEntities(entities, relationships, { ...state.layout, ...positions.current })
+    // Once the canvas shows tables, new ones (an import) go together where the person is looking.
+    const shown = Object.keys(positions.current).length > 0
+    const stage = document.querySelector('.stage')?.getBoundingClientRect()
+    const anchor = shown && stage ? flow.screenToFlowPosition({ x: stage.left + 48, y: stage.top + 48 }) : undefined
+    const known = { ...state.layout, ...positions.current }
+    const placed = placeEntities(entities, relationships, known, anchor)
     positions.current = placed
+    const added = shown ? entities.filter((e) => !known[e.id]).map((e) => e.id) : []
+    if (added.length) {
+      const fresh = Object.fromEntries(added.map((id) => [id, placed[id]]))
+      api.saveLayout(fresh).catch((e) => setMessage({ text: e.message, tone: 'error' }))
+      arrivedRef.current = added
+    }
     const issues = (id: string, level: 'error' | 'warning') =>
       diagnostics.filter((d) => d.entity_id === id && d.level === level).length
     const columnIssues = new Map<string, Map<string, { level: 'error' | 'warning'; text: string }>>()
@@ -635,7 +647,8 @@ function Canvas() {
           type: 'entity' as const,
           position: placed[entity.id],
           measured: before.get(entity.id)?.measured,
-          selected: before.get(entity.id)?.selected ?? false,
+          // Tables just added come selected, so they can be moved or arranged together at once.
+          selected: added.length > 1 ? added.includes(entity.id) : (before.get(entity.id)?.selected ?? false),
           data: {
             entity,
             foreignKeys: new Set(
@@ -667,6 +680,23 @@ function Canvas() {
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps -- saveNote and removeNote read canvasRef
   }, [state, entities, relationships, diagnostics, hidden, domainFilter, labelFilter, diagram, showDomains, setNodes, view, run, flash, picked])
+
+  // Tables just added (an import): show them, and say how to lay them out.
+  useEffect(() => {
+    const arrived = arrivedRef.current
+    if (!arrived.length) return
+    // Wait until they are drawn and measured, or there is nothing to fit the view to yet.
+    const measured = new Map(nodes.map((n) => [n.id, Boolean(n.measured?.width)]))
+    if (arrived.some((id) => measured.has(id) && !measured.get(id))) return
+    const timer = window.setTimeout(() => {
+      arrivedRef.current = []
+      flow.fitView({ nodes: arrived.map((id) => ({ id })), maxZoom: 1, padding: 0.2, duration: 400 })
+      if (arrived.length > 1) {
+        setMessage({ text: `Added ${arrived.length} tables here, selected: drag them together, or Arrange them.`, tone: 'info' })
+      }
+    }, 80)
+    return () => window.clearTimeout(timer)
+  }, [nodes, flow])
 
   // A column pointed out stays marked for a moment.
   useEffect(() => {

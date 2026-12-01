@@ -53,6 +53,79 @@ export function placeEntities(
   entities: Entity[],
   relationships: Relationship[],
   saved: Record<string, Position>,
+  anchor?: Position, // where new tables go when others are already placed: the top-left of what shows
+): Record<string, Position> {
+  if (anchor && entities.some((e) => saved[e.id])) {
+    const placed: Record<string, Position> = {}
+    for (const e of entities) if (saved[e.id]) placed[e.id] = saved[e.id]
+    const added = entities.filter((e) => !saved[e.id])
+    return added.length ? { ...placed, ...placeTogether(added, relationships, entities, placed, anchor) } : placed
+  }
+  return placeAll(entities, relationships, saved)
+}
+
+const BLOCK_HEIGHT = 1100 // a column of new tables wraps into another past this
+const SPACE = 120 // between new tables and the ones already there
+
+/**
+ * Tables added to a canvas that already has some (an import, say): laid out together as one
+ * compact block, the same way round as a first layout, and put where the person is looking if
+ * nothing is there, or else just right of everything, so they never land out of sight below it.
+ */
+function placeTogether(
+  added: Entity[],
+  relationships: Relationship[],
+  all: Entity[],
+  placed: Record<string, Position>,
+  anchor: Position,
+): Record<string, Position> {
+  // Columns as a first layout would make them, each wrapped when it gets too tall.
+  const columns = placeAll(added, relationships, {})
+  const byColumn = new Map<number, Entity[]>()
+  for (const e of added) {
+    const x = columns[e.id].x
+    byColumn.set(x, [...(byColumn.get(x) ?? []), e])
+  }
+  const tall = added.reduce((sum, e) => sum + nodeHeight(e) + GAP, 0)
+  const limit = Math.max(BLOCK_HEIGHT, Math.sqrt(tall * COLUMN_WIDTH))
+  const relative: Record<string, Position> = {}
+  let x = 0
+  let height = 0
+  for (const column of [...byColumn.keys()].sort((a, b) => a - b)) {
+    let y = 0
+    for (const e of byColumn.get(column)!) {
+      if (y > 0 && y + nodeHeight(e) > limit) {
+        x += COLUMN_WIDTH
+        y = 0
+      }
+      relative[e.id] = { x, y }
+      y += nodeHeight(e) + GAP
+      height = Math.max(height, y)
+    }
+    x += COLUMN_WIDTH
+  }
+  const width = x
+
+  const sizes = new Map(all.map((e) => [e.id, e]))
+  const boxes = Object.entries(placed).map(([id, p]) => ({
+    left: p.x,
+    top: p.y,
+    right: p.x + COLUMN_WIDTH - GAP,
+    bottom: p.y + nodeHeight(sizes.get(id)!),
+  }))
+  const free = (left: number, top: number) =>
+    !boxes.some((b) => b.left < left + width && b.right > left && b.top < top + height && b.bottom > top)
+  let at = { x: Math.round(anchor.x), y: Math.round(anchor.y) }
+  if (!free(at.x, at.y)) {
+    at = { x: Math.max(...boxes.map((b) => b.right)) + SPACE, y: Math.min(...boxes.map((b) => b.top)) }
+  }
+  return Object.fromEntries(Object.entries(relative).map(([id, p]) => [id, { x: at.x + p.x, y: at.y + p.y }]))
+}
+
+function placeAll(
+  entities: Entity[],
+  relationships: Relationship[],
+  saved: Record<string, Position>,
 ): Record<string, Position> {
   const groupOf = (entity: Entity) => (entity.layer === 'raw' ? `raw:${entity.source ?? ''}` : entity.layer)
   const layerOrder = (group: string) => LAYERS.indexOf(group.startsWith('raw:') ? 'raw' : (group as Layer))
