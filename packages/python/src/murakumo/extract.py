@@ -209,16 +209,25 @@ _PLAIN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 LABEL = "@OData.Community.Display.V1.FormattedValue"  # Dynamics' label of a value, when asked for
 
 
-def column_name(key: str) -> str:
+def column_name(key: str, keep_leading: bool = False) -> str:
     """A field's name as its raw table's column is named (Murakumo's safe_name): @odata.etag is
     odata_etag, Trip Distance (mi) is Trip_Distance_mi. The label Dynamics sends beside a value
-    (statuscode@OData.Community.Display.V1.FormattedValue) is that column's name and _label."""
+    (statuscode@OData.Community.Display.V1.FormattedValue) is that column's name and _label.
+    ``keep_leading``: a database's or Snowflake's _message_id stays _message_id."""
     if key.endswith(LABEL) and len(key) > len(LABEL):
         return column_name(key[: -len(LABEL)]) + "_label"
-    name = re.sub(r"[^A-Za-z0-9_]+", "_", key.strip()).strip("_")
+    text = key.strip()
+    lead = re.match(r"_*", text).group(0) if keep_leading else ""  # type: ignore[union-attr]
+    name = re.sub(r"[^A-Za-z0-9_]+", "_", text).strip("_")
     if not name:
         return "column"
-    return f"_{name}" if name[0].isdigit() else name[:255]
+    return f"{lead}{name}"[:255] if lead else (f"_{name}" if name[0].isdigit() else name[:255])
+
+
+def _table_names(names: list[str]) -> list[str]:
+    """A database's or Snowflake's columns, named as their raw table's columns are: leading
+    underscores kept (_message_id), anything else a name cannot hold made an underscore."""
+    return [column_name(n, keep_leading=True) for n in names]
 
 
 class Writer:
@@ -734,11 +743,12 @@ def extract_database(settings: dict[str, Any], landing: Landing, state: dict[str
                 bind["since"] = latest
             writer = Writer(landing, table)
             result = connection.execution_options(stream_results=True).execute(sqlalchemy.text(sql), bind)
-            for row in result.mappings():
-                record = dict(row)
+            names = _table_names(list(result.keys()))
+            for row in result:
+                record = dict(zip(names, row, strict=True))
                 writer.add(record)
                 if column:
-                    latest = _latest(latest, record.get(column))
+                    latest = _latest(latest, record.get(column, record.get(column_name(column, keep_leading=True))))
             writer.flush()
             if latest is not None:
                 table_state["watermark"] = latest
@@ -835,7 +845,7 @@ def extract_snowflake(settings: dict[str, Any], landing: Landing, state: dict[st
                 sql = f"select * from ({sql}) as source where {column} > %s order by {column}"
                 bind = (latest,)
             cursor.execute(sql, bind)
-            names = [_fold(d[0]) for d in cursor.description]
+            names = _table_names([_fold(d[0]) for d in cursor.description])
             writer = Writer(landing, table)
             while True:
                 batch = cursor.fetchmany(10_000)
@@ -845,7 +855,8 @@ def extract_snowflake(settings: dict[str, Any], landing: Landing, state: dict[st
                     record = dict(zip(names, row))
                     writer.add(record)
                     if column:
-                        latest = _latest(latest, record.get(_fold(column), record.get(column)))
+                        named = column_name(_fold(column), keep_leading=True)
+                        latest = _latest(latest, record.get(named, record.get(column)))
             writer.flush()
             if latest is not None:
                 table_state["watermark"] = latest

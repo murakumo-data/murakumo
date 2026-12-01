@@ -58,12 +58,17 @@ class MergeReport:
         )
 
 
-def safe_name(text: str, fallback: str = "column") -> str:
-    """Turn any source name into a valid IR name: ``Trip Distance (mi)`` -> ``Trip_Distance_mi``."""
-    name = re.sub(r"[^A-Za-z0-9_]+", "_", text.strip()).strip("_")
+def safe_name(text: str, fallback: str = "column", keep_leading: bool = False) -> str:
+    """Turn any source name into a valid IR name: ``Trip Distance (mi)`` -> ``Trip_Distance_mi``.
+
+    ``keep_leading``: a name that starts with underscores keeps them (``_message_id``), as a
+    database or Snowflake column must: its rows land under that exact name."""
+    text = text.strip()
+    lead = re.match(r"_*", text).group(0) if keep_leading else ""  # type: ignore[union-attr]
+    name = re.sub(r"[^A-Za-z0-9_]+", "_", text).strip("_")
     if not name:
         return fallback
-    return f"_{name}" if name[0].isdigit() else name[:255]
+    return f"{lead}{name}"[:255] if lead else (f"_{name}" if name[0].isdigit() else name[:255])
 
 
 def _update(existing: Any, incoming: Any, label: str, changes: list[str], skip: set[str]) -> None:

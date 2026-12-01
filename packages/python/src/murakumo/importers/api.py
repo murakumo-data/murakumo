@@ -214,9 +214,15 @@ def import_json(location: str, source: str, name: str, path: str | None = None) 
 
 
 def import_records(
-    rows: list[dict], source: str, name: str, sample: str | None = None, path: str | None = None
+    rows: list[dict],
+    source: str,
+    name: str,
+    sample: str | None = None,
+    path: str | None = None,
+    keep_leading: bool = False,
 ) -> SourceImport:
-    """Infer one entity from records already fetched (a response tried in the canvas, say)."""
+    """Infer one entity from records already fetched (a response tried in the canvas, say).
+    ``keep_leading``: columns keep leading underscores (a database's or Snowflake's)."""
     columns: dict[str, list[Any]] = {}
     for row in rows:
         for key in row:
@@ -227,7 +233,7 @@ def import_records(
 
     attributes = [
         Attribute(
-            name=safe_name(key),
+            name=safe_name(key, keep_leading=keep_leading),
             type=_infer(values),
             # A sample never proves a column is always filled: only keys, or you, say never empty.
             nullable=True,

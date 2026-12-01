@@ -581,10 +581,26 @@ def check_columns(entity: Entity, location: str) -> str:
     empty = [n for n in absent if n.lower().endswith("_label") and n.lower()[: -len("_label")] in present]
     missing = [n for n in absent if n not in empty]
     if missing:
+        # A column named before leading underscores were kept: message_id, where _message_id landed.
+        renames = [
+            f"murakumo rename column {entity.name} {name} {match}"
+            for name in missing
+            for match in [next((f for f in found if f.lstrip("_").lower() == name.lower() and f != name), None)]
+            if match
+        ]
+        hint = (
+            " Its rows have the source's own names, leading underscores and all: rename "
+            + ("it" if len(renames) == 1 else "them")
+            + " to match, with "
+            + "; ".join(f"`{r}`" for r in renames)
+            + " (or Choose tables in Sources, and add the table again)."
+            if renames
+            else " Raw columns must match the source: rename them in the model to match (`murakumo rename "
+            "column`), or load a file that has them."
+        )
         raise LoadError(
             f"{entity.name}: {Path(location).name} has no column {', '.join(missing)}, which the model expects. "
-            f"The file has: {', '.join(found)}. Raw columns must match the source: rename them in the model "
-            "to match (`murakumo rename column`), or load a file that has them."
+            f"The file has: {', '.join(found)}.{hint}"
         )
     return _with_empty(location, reader, empty) if empty else location
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- A database or Snowflake column that starts with an underscore keeps it: `_message_id` (a table's
+  own audit columns, say) was made `message_id` in the model while its rows landed as
+  `_message_id`, so the load failed. A column made the old way is renamed when you add the table
+  again (Sources → Choose tables), and the load's error says how to rename it otherwise.
+
 ## 1.5.5 (2026-12-01)
 
 - **Load raw data** asks how: straight from each source Murakumo is connected to, or from a file you
