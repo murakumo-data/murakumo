@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.6 (2026-12-01)
 
 - A database or Snowflake column that starts with an underscore keeps it: `_message_id` (a table's
   own audit columns, say) was made `message_id` in the model while its rows landed as
