@@ -88,3 +88,33 @@ describe('relationship ends and colours', () => {
     expect(nodeHeight(entity('t', 'raw', ['a', 'b']))).toBeGreaterThan(nodeHeight(entity('t', 'raw', ['a'])))
   })
 })
+
+describe('placeEntities with tables already on the canvas', () => {
+  const old = entity('old', 'raw', ['id'], 'crm')
+  const imported = Array.from({ length: 12 }, (_, i) => entity(`t${i}`, 'raw', ['id', 'a', 'b', 'c'], 'warehouse'))
+  const all = [old, ...imported]
+
+  it('puts new tables together where the person is looking, not below the others', () => {
+    const placed = placeEntities(all, [], { old: { x: 0, y: 0 } }, { x: 2000, y: 500 })
+    expect(placed.old).toEqual({ x: 0, y: 0 })
+    const xs = imported.map((e) => placed[e.id].x)
+    const ys = imported.map((e) => placed[e.id].y)
+    expect(Math.min(...xs)).toBe(2000)
+    expect(Math.min(...ys)).toBe(500)
+    // A block, not one long column: wrapped into a few columns.
+    expect(new Set(xs).size).toBeGreaterThan(1)
+    expect(Math.max(...ys) - 500).toBeLessThan(1200)
+  })
+
+  it('goes beside everything when where the person is looking is taken', () => {
+    const placed = placeEntities(all, [], { old: { x: 0, y: 0 } }, { x: 10, y: 10 })
+    const left = Math.min(...imported.map((e) => placed[e.id].x))
+    expect(left).toBeGreaterThan(300)
+    expect(Math.min(...imported.map((e) => placed[e.id].y))).toBe(0)
+  })
+
+  it('never overlaps a table already placed', () => {
+    const placed = placeEntities(all, [], { old: { x: 0, y: 0 } }, { x: 100, y: 40 })
+    for (const e of imported) expect(placed[e.id].x >= 300 || placed[e.id].y >= nodeHeight(old)).toBe(true)
+  })
+})

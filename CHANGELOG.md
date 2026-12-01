@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Tables you import now land together where you are looking on the canvas (or right beside the
+  other tables if that space is taken), in a compact block rather than one long column under
+  everything else. The canvas moves to them, and they come selected, so you can drag them together
+  or press **Arrange**.
+
 ## 1.5.3 (2026-11-30)
 
 - Security updates: oauthlib 4.0.1, opentelemetry-api 1.45.2 and minimatch 11.0.10; the Databricks
