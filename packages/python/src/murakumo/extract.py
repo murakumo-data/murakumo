@@ -717,6 +717,10 @@ def _snowflake_connection(c: dict[str, Any]):
         import snowflake.connector  # type: ignore[import-not-found]
     except ImportError:
         raise ExtractError("Snowflake needs its connector: pip install snowflake-connector-python") from None
+    import warnings
+
+    # Newer connectors warn that a logout default will change; it does not affect reading rows.
+    warnings.filterwarnings("ignore", message=".*enable_server_session_keep_alive_auto_detection.*")
     params: dict[str, Any] = {
         "account": c["account"],
         "user": secret(c.get("user_env"), "the Snowflake user"),

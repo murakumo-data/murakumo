@@ -296,6 +296,9 @@ def _secret_names(declaration: SourceDeclaration) -> list[str]:
             names.append(str(value))
 
     walk(data)
+    if declaration.connection.kind == "snowflake" and _signed_in_snowflake(declaration):  # type: ignore[union-attr]
+        # Its sign-in is on the from: line, not the connection.
+        names += [v for k, v in _snowflake_sign_in(declaration).items() if k.endswith("_env")]
     return names
 
 

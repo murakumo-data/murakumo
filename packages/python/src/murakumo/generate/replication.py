@@ -686,7 +686,7 @@ class Writer:
             blocks = []
             if secrets:
                 blocks.append(Block("bash", "\n".join(f'export {s}="..."' for s in secrets), "The secrets it reads"))
-            blocks.append(Block("bash", self.try_by_hand(connection), "Try it by hand"))
+            blocks.append(Block("bash", self.try_by_hand(connection, declaration), "Try it by hand"))
             steps.append(
                 Step(
                     f"source-{declaration.name}-try",
@@ -850,8 +850,31 @@ class Writer:
             steps,
         )
 
-    def try_by_hand(self, connection) -> str:
+    def try_by_hand(self, connection, declaration=None) -> str:
         kind = connection.kind
+        if kind == "snowflake":
+            from murakumo.generate.ingestion import _snowflake_sign_in
+
+            sign_in = _snowflake_sign_in(declaration) if declaration is not None else {}
+            first = connection.tables[0] if connection.tables else None
+            name = (first.name or first.table) if first else "<table>"
+            where = ".".join(p for p in (sign_in.get("database"), first.schema_ if first else None, name) if p)
+            login = [f"account={sign_in.get('account', '<account>')!r}"]
+            if sign_in.get("user_env"):
+                login.append(f"user=os.environ[{sign_in['user_env']!r}]")
+            if sign_in.get("password_env"):
+                login.append(f"password=os.environ[{sign_in['password_env']!r}]")
+            if sign_in.get("auth") == "sso":
+                login.append("authenticator='externalbrowser'")
+            for key in ("warehouse", "role"):
+                if sign_in.get(key):
+                    login.append(f"{key}={sign_in[key]!r}")
+            return (
+                "pip install snowflake-connector-python\n"
+                'python3 -c "import os, snowflake.connector as sf; '
+                f"c = sf.connect({', '.join(login)}); "
+                f"print(c.cursor().execute('select * from {where} limit 5').fetchall())\""
+            )
         if kind == "rest":
             auth = connection.auth
             headers = [f"-H '{k}: {v}'" for k, v in connection.headers.items()]

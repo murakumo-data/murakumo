@@ -408,6 +408,8 @@ def stack_page(project, plan: Plan) -> str:
     for declaration in sources:
         c = declaration.connection
         where = getattr(c, "base_url", None) or getattr(c, "host", None) or getattr(c, "location", None) or ""
+        if c.kind == "snowflake":
+            where = (declaration.from_ or "").removeprefix("introspect:").split("?", 1)[0]
         tables = ", ".join(declaration.tables())
         lines += [f"### {declaration.name}", "", f"{c.kind} · `{where}` · tables: {tables}", ""]
         if c.kind == "rest":

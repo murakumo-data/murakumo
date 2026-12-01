@@ -421,7 +421,21 @@ function Canvas() {
   }, [hasRaw, jobsDone, state?.revision])
   // Loading the raw tables: fetch the sources Murakumo is connected to and load them, or, with none,
   // choose what to load in the Build dialog (files, made-up rows).
-  const loadRaw = () => (connected.length ? startJob('ingest', { load: true }) : setBuilding(true))
+  // Only the sources whose tables are not loaded yet, when that is one source: not every source again.
+  const loadRaw = () => {
+    if (!connected.length) return setBuilding(true)
+    const loaded = new Set(
+      Object.entries(rawStatus?.tables ?? {})
+        .filter(([, t]) => t.exists && t.rows !== 0)
+        .map(([name]) => name.toLowerCase()),
+    )
+    const missing = connected.filter((source) =>
+      entities.some(
+        (e) => e.layer === 'raw' && (e.source ?? '').toLowerCase() === source.toLowerCase() && !loaded.has(e.name.toLowerCase()),
+      ),
+    )
+    return startJob('ingest', missing.length === 1 ? { source: missing[0], load: true } : { load: true })
+  }
 
   // When each schedule last ran, for the Schedules panel, and whether they run on this computer:
   // read while it is open (the scheduler's runs finish on their own).

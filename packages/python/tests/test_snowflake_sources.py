@@ -154,6 +154,20 @@ def test_a_signed_in_source_fetches_its_rows_with_the_same_sign_in(tmp_path, fak
     assert rows[0] == {"order_id": 1, "Status": "open"}  # ORDER_ID as the import named it
     assert fake_snowflake[0]["client_request_mfa_token"] is True
 
+    # Then loaded, as `murakumo ingest --load` does: generating the project (its guide included)
+    # failed on a Snowflake source, so nothing fetched was ever loaded.
+    from murakumo import ingest
+    from murakumo.generate.verify import build
+
+    result = build(project, data=ingest.landed(project), load_only=True)
+    assert result.error is None, result.error
+    from murakumo.generate import generate
+    from murakumo.manifest import Warehouse
+
+    files = generate(project, Warehouse.DUCKDB).files
+    sources = next(text for path, text in files.items() if path.endswith("03-sources.md"))
+    assert "snowflake.connector" in sources and "SALES_SNOWFLAKE_PASSWORD" in sources
+
 
 def test_adding_a_source_keeps_the_other_sources_connections(tmp_path):
     """Adding a source rewrites the sources list; an existing connection kept its fields but lost
