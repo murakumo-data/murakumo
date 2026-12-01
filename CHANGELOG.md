@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.5 (2026-12-01)
 
 - **Load raw data** asks how: straight from each source Murakumo is connected to, or from a file you
   have (CSV, JSON, Parquet or Excel) into a raw table. A source's own **Fetch and load** asks too.
