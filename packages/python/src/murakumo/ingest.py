@@ -38,8 +38,12 @@ def _declaration(project: Project, source: str):
     return match
 
 
-def run(project: Project, source: str | None = None, table: str | None = None) -> list[Fetched]:
-    """Fetch what is new from each source with a connection (or one), into the landing area."""
+def run(
+    project: Project, source: str | None = None, table: str | None = None, rows: int | None = None
+) -> list[Fetched]:
+    """Fetch what is new from each source with a connection (or one), into the landing area.
+    ``rows``: only that many rows of each database or Snowflake table, a sample that replaces the
+    last one (huge tables are slow to fetch whole, and a sample is enough to model from)."""
     if project.manifest.stack.extract == "none":
         raise IngestError("the stack's extract is none: something else fetches the data")
     if project.manifest.stack.extract in ("airbyte", "fivetran"):
@@ -54,7 +58,9 @@ def run(project: Project, source: str | None = None, table: str | None = None) -
     for declaration in declarations:
         fetched = Fetched(declaration.name)
         try:
-            fetched.tables = extract.run(settings(project, declaration), only=table, here=project.root / SETTINGS_DIR)
+            fetched.tables = extract.run(
+                settings(project, declaration), only=table, here=project.root / SETTINGS_DIR, rows=rows
+            )
         except extract.ExtractError as exc:
             fetched.error = str(exc)
         results.append(fetched)
@@ -145,6 +151,7 @@ def landed(project: Project) -> dict[str, str]:
 
     data: dict[str, str] = {}
     for declaration in connected(project):
+        replaced = _replaced(project, declaration.name)
         for table in declaration.tables():
             location = landing_folder(project, declaration.name, table)
             if "://" in location:
@@ -159,12 +166,26 @@ def landed(project: Project) -> dict[str, str]:
             if not files:
                 continue
             entity = project.model.entity(table)
+            if entity is not None and table in replaced:
+                # A sample, or the first whole fetch after one: it replaces what the raw table has
+                # (here only: the model keeps its own load).
+                entity.load = LoadPattern.FULL
             stamps = sorted({_run_of(table, name) for name in files} - {None})
             if entity is not None and entity.load is LoadPattern.FULL and stamps:
                 data[table] = str(folder / f"{table}_{stamps[-1]}_*")
             else:
                 data[table] = location
     return data
+
+
+def _replaced(project: Project, source: str) -> set[str]:
+    """A source's tables whose last fetch replaces what they had: a sample (``--rows``), or the
+    first whole fetch after one."""
+    landing = project.manifest.stack.landing.rstrip("/")
+    if "://" in landing:
+        return set()
+    state = extract.Landing(str((project.root / landing).resolve()), source).read_state()
+    return {table for table, value in state.items() if isinstance(value, dict) and value.get("replace")}
 
 
 def missing_tables(project: Project) -> list[tuple[Any, str]]:

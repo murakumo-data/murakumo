@@ -6309,3 +6309,28 @@ button.mapping__sources code {
 .back-bar__button:hover { border-color: var(--accent); color: var(--accent); }
 .back-bar__button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .back-bar__title { min-width: 0; overflow: hidden; color: var(--text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Load raw data: each source to fetch from, then a file to load ------------------------------- */
+.load-data__source {
+  display: grid;
+  gap: 6px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border, rgba(127, 127, 127, 0.2));
+}
+.load-data__source:last-of-type {
+  border-bottom: none;
+}
+.load-data__source .button {
+  justify-self: start;
+}
+.load-data__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.load-data__file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}

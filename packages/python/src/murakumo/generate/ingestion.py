@@ -133,7 +133,7 @@ def settings(project, declaration: SourceDeclaration) -> dict[str, Any]:
         entity = project.model.entity(table)
         if entity is not None and entity.watermark:
             watermarks[table] = entity.watermark
-    connection = declaration.connection.model_dump(exclude_none=True)  # type: ignore[union-attr]
+    connection = declaration.connection.model_dump(exclude_none=True, by_alias=True)  # type: ignore[union-attr]
     for item in [*connection.get("messages", []), *connection.get("topics", [])]:
         # protobuf: the .proto file, message and envelope choice the table was imported from
         entity = project.model.entity(item["table"])

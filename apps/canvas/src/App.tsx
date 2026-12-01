@@ -83,6 +83,7 @@ import { EntityPanel, RelationshipPanel } from './Inspector'
 import { QueryPanel } from './Query'
 import { recall, remember } from './storage'
 import { SourceTablePicker } from './SourceTables'
+import { LoadDialog } from './LoadData'
 import { ENGINEERING_PANELS, LAYER_OPTION, MODE_KEY, ModeContext, savedMode, type Mode } from './mode'
 import { rowsText } from './Explore'
 import {
@@ -281,6 +282,7 @@ function Canvas() {
   const [jobFocus, setJobFocus] = useState<string | null>(null)
   const [jobRunning, setJobRunning] = useState(false)
   const [building, setBuilding] = useState(false)
+  const [loadingRaw, setLoadingRaw] = useState(false)
   const [jobsDone, setJobsDone] = useState(0)
   const [runningPython, setRunningPython] = useState(false)
   const [testing, setTesting] = useState<string | null>(null)
@@ -419,23 +421,9 @@ function Canvas() {
     if (!hasRaw) return
     api.exploreStatus().then(setRawStatus, () => setRawStatus(null))
   }, [hasRaw, jobsDone, state?.revision])
-  // Loading the raw tables: fetch the sources Murakumo is connected to and load them, or, with none,
-  // choose what to load in the Build dialog (files, made-up rows).
-  // Only the sources whose tables are not loaded yet, when that is one source: not every source again.
-  const loadRaw = () => {
-    if (!connected.length) return setBuilding(true)
-    const loaded = new Set(
-      Object.entries(rawStatus?.tables ?? {})
-        .filter(([, t]) => t.exists && t.rows !== 0)
-        .map(([name]) => name.toLowerCase()),
-    )
-    const missing = connected.filter((source) =>
-      entities.some(
-        (e) => e.layer === 'raw' && (e.source ?? '').toLowerCase() === source.toLowerCase() && !loaded.has(e.name.toLowerCase()),
-      ),
-    )
-    return startJob('ingest', missing.length === 1 ? { source: missing[0], load: true } : { load: true })
-  }
+  // Loading the raw tables: straight from the sources Murakumo is connected to (a sample of a
+  // database's or Snowflake's tables to start), or from a file you have. The dialog asks which.
+  const loadRaw = () => setLoadingRaw(true)
 
   // When each schedule last ran, for the Schedules panel, and whether they run on this computer:
   // read while it is open (the scheduler's runs finish on their own).
@@ -1665,7 +1653,7 @@ function Canvas() {
                     tables, nothing else is built.
                   </span>
                   <button className="button button--small button--primary" onClick={loadRaw} disabled={!state.editable}>
-                    {connected.length ? `Fetch and load ${connected.length === 1 ? connected[0] : 'the sources'}` : 'Load raw data…'}
+                    Load raw data…
                   </button>
                 </>
               ) : (
@@ -1890,6 +1878,9 @@ function Canvas() {
             if (await startJob('run', options)) setRunningPython(false)
           }}
         />
+      )}
+      {loadingRaw && (
+        <LoadDialog state={state} connected={connected} startJob={startJob} onClose={() => setLoadingRaw(false)} />
       )}
       {building && (
         <BuildDialog

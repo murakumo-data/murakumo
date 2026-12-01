@@ -143,6 +143,21 @@ class Landing:
             (folder / f".{name}.part").replace(folder / name)
         return self.path(table, name)
 
+    def clear(self, table: str) -> None:
+        """Forget what a table landed before: a sample replaces the last one, and so does the first
+        whole fetch after a sample."""
+        if self.s3:
+            paginator = self.client.get_paginator("list_objects_v2")
+            for page in paginator.paginate(Bucket=self.bucket, Prefix=self._key(table) + "/"):
+                for item in page.get("Contents", []):
+                    self.client.delete_object(Bucket=self.bucket, Key=item["Key"])
+            return
+        folder = Path(self.path(table))
+        if folder.is_dir():
+            for path in folder.iterdir():
+                if path.is_file() and not path.name.startswith("."):
+                    path.unlink()
+
     def values(self, table: str, column: str) -> list[Any]:
         """The distinct values of one column in everything a table has landed (JSON lines), in the
         order first seen: what an endpoint called once per row reads."""
@@ -675,6 +690,25 @@ def extract_sftp(settings: dict[str, Any], landing: Landing, state: dict[str, An
 # Databases ----------------------------------------------------------------------------------------
 
 
+def _sample(settings: dict[str, Any], landing: Landing, table: str, table_state: dict[str, Any]) -> int | None:
+    """With a limit (``murakumo ingest --rows 1000``): only that many rows of the table, to look at
+    and model from. A sample replaces what the table landed before, and so does the first whole
+    fetch after a sample; either way the load replaces the raw table (``replace`` in the state)
+    instead of adding to it. A sample keeps no watermark, so the next whole fetch reads every row."""
+    limit = settings.get("limit")
+    limit = int(limit) if limit else None
+    replace = bool(limit) or bool(table_state.pop("sample", None))
+    if replace:
+        landing.clear(table)
+        table_state.pop("watermark", None)
+        table_state["replace"] = True
+    else:
+        table_state.pop("replace", None)
+    if limit:
+        table_state["sample"] = limit
+    return limit
+
+
 def extract_database(settings: dict[str, Any], landing: Landing, state: dict[str, Any], only: str | None):
     try:
         import sqlalchemy  # type: ignore[import-not-found]
@@ -689,10 +723,13 @@ def extract_database(settings: dict[str, Any], landing: Landing, state: dict[str
             if only and table != only:
                 continue
             table_state = state.setdefault(table, {})
+            limit = _sample(settings, landing, table, table_state)
             source = query["source"]
             sql = source if source.lstrip().lower().startswith("select") else f"select * from {source}"
             column, latest, bind = query.get("incremental_column"), table_state.get("watermark"), {}
-            if column and latest is not None:
+            if limit:
+                sql, column = f"select * from ({sql}) as source limit {limit}", None
+            elif column and latest is not None:
                 sql = f"select * from ({sql}) as source where {column} > :since order by {column}"
                 bind["since"] = latest
             writer = Writer(landing, table)
@@ -788,10 +825,13 @@ def extract_snowflake(settings: dict[str, Any], landing: Landing, state: dict[st
             if only and table != only:
                 continue
             table_state = state.setdefault(table, {})
+            limit = _sample(settings, landing, table, table_state)
             source = _snowflake_table(cursor, query, c.get("database"))
             sql = source if source.lstrip().lower().startswith("select") else f"select * from {source}"
             column, latest, bind = query.get("incremental_column"), table_state.get("watermark"), ()
-            if column and latest is not None:
+            if limit:
+                sql, column = f"select * from ({sql}) as source limit {limit}", None
+            elif column and latest is not None:
                 sql = f"select * from ({sql}) as source where {column} > %s order by {column}"
                 bind = (latest,)
             cursor.execute(sql, bind)
@@ -1134,11 +1174,18 @@ def _resolve(settings: dict[str, Any], here: Path | None) -> dict[str, Any]:
 
 
 def run(
-    settings: dict[str, Any], landing: str | None = None, only: str | None = None, here: Path | None = None
+    settings: dict[str, Any],
+    landing: str | None = None,
+    only: str | None = None,
+    here: Path | None = None,
+    rows: int | None = None,
 ) -> dict[str, tuple[int, list[str]]]:
     """Fetch what is new for each of a source's tables: {table: (records or files, files written)}.
-    ``here`` is the settings file's folder, which relative paths start from."""
+    ``here`` is the settings file's folder, which relative paths start from. ``rows``: only that
+    many rows of each table of a database or Snowflake, a sample to model from."""
     settings = _resolve(settings, here)
+    if rows:
+        settings["limit"] = int(rows)
     read_env_file(_project_folder(settings, here))
     kind = settings["connection"]["kind"]
     place = Landing(landing or os.environ.get("MURAKUMO_LANDING") or settings["landing"], settings["source"])
@@ -1183,10 +1230,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("settings", help="the source's settings file, sources/<source>.json")
     parser.add_argument("--table", help="only this table")
     parser.add_argument("--landing", help="where files land (default: the settings' landing, or MURAKUMO_LANDING)")
+    parser.add_argument("--rows", type=int, help="databases and Snowflake: only this many rows of each table")
     args = parser.parse_args(argv)
     settings = json.loads(Path(args.settings).read_text(encoding="utf-8"))
     try:
-        done = run(settings, args.landing, args.table, here=Path(args.settings).parent)
+        done = run(settings, args.landing, args.table, here=Path(args.settings).parent, rows=args.rows)
     except ExtractError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
