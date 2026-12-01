@@ -590,7 +590,7 @@ def introspect(
         for column in table_columns:
             logical, exact = sql_to_logical(column.data_type)
             fields: dict[str, Any] = {
-                "name": safe_name(column.name),
+                "name": safe_name(column.name, keep_leading=True),  # rows land under _message_id
                 "type": logical,
                 "source_type": column.data_type,
                 "nullable": column.nullable,
@@ -623,7 +623,10 @@ def introspect(
             fk_relationship(
                 entity_name(schema, table),
                 entity_name(ref_schema, ref_table),
-                [(safe_name(a), safe_name(b)) for a, b in zip(cols, ref_cols, strict=True)],
+                [
+                    (safe_name(a, keep_leading=True), safe_name(b, keep_leading=True))
+                    for a, b in zip(cols, ref_cols, strict=True)
+                ],
                 nullable,
             )
         )

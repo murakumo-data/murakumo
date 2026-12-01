@@ -46,6 +46,12 @@ def _connection(declaration) -> dict[str, Any]:
     return declaration.connection.model_dump(exclude_none=True, by_alias=True)
 
 
+def _exact(connection: dict[str, Any]) -> bool:
+    """Whether a source's columns keep their names as they are, leading underscores and all: a
+    database's and Snowflake's do, since their rows land under those names."""
+    return connection.get("kind") in ("snowflake", "database")
+
+
 def _landed(project: Project, source: str, table: str) -> Path:
     from murakumo.ingest import landing_folder
 
@@ -225,7 +231,13 @@ def _snowflake_sample(project: Project, declaration, table: str, entity_set: str
             if target.lstrip().lower().startswith("select"):
                 target = f"({target})"
         cursor.execute(f"select * from {target} limit {SNOWFLAKE_ROWS}")
-        originals = {extract._fold(d[0]): d[0] for d in cursor.description}
+        originals = dict(
+            zip(
+                extract._table_names([extract._fold(d[0]) for d in cursor.description]),
+                [d[0] for d in cursor.description],
+                strict=True,
+            )
+        )
         names = list(originals)
         records = [
             json.loads(json.dumps(dict(zip(names, row, strict=True)), default=extract._json_default))
@@ -296,6 +308,7 @@ def columns(project: Project, source: str, table: str, entity_set: str | None = 
     entity = project.model.entity(table)
     have = {a.name for a in entity.attributes} if entity is not None else set()
     is_dynamics = dynamics.is_dynamics(_connection(declaration))
+    exact = _exact(_connection(declaration))
     found = []
     for key, values in keys.items():
         label_for = dynamics.labelled(key) if is_dynamics and dynamics.is_label(key) else None
@@ -309,7 +322,7 @@ def columns(project: Project, source: str, table: str, entity_set: str | None = 
                 examples.append(text[:80])
             if len(examples) >= EXAMPLES:
                 break
-        name = extract.column_name(key) if label_for else safe_name(key)
+        name = extract.column_name(key) if label_for else safe_name(key, keep_leading=exact)
         found.append(
             {
                 "key": key,  # as the source names it
@@ -317,7 +330,8 @@ def columns(project: Project, source: str, table: str, entity_set: str | None = 
                 "type": _infer(values),
                 "filled": len(present),
                 "examples": examples,
-                "in_model": name in have,
+                # Made before leading underscores were kept (message_id): adding it renames it.
+                "in_model": name in have or (exact and safe_name(key) in have),
                 "label_for": label_for,  # the column whose values this names: Approved for 100006
                 "annotation": label_for is None and "@" in key,  # Dynamics' own bookkeeping
             }
@@ -377,8 +391,11 @@ def add(
         wanted = [c for c in (key, dynamics.WATERMARK) if c and c in present and c not in wanted] + wanted
     # Named as they land: a label is its column's name and _label.
     rows = [{extract.column_name(k) if dynamics.is_label(k) else k: r.get(k) for k in wanted} for r in records]
+    exact = _exact(connection)
+    if exact:
+        _keep_underscores(project, table, sorted(present))
     with keeping_columns(project, table):  # columns it has stay exactly as you left them
-        report = merge(project, import_records(rows, safe_name(declaration.name, "source"), table))
+        report = merge(project, import_records(rows, safe_name(declaration.name, "source"), table, keep_leading=exact))
     entity = project.model.entity(table)
     if entity is None:
         raise SourceTableError(f"{table} could not be made")
@@ -414,6 +431,23 @@ def add(
     }
 
 
+def _keep_underscores(project: Project, table: str, names: list[str]) -> None:
+    """A column made before leading underscores were kept (message_id for _message_id) is renamed
+    to the name its rows land under, so the load finds it; what uses it follows the rename."""
+    from murakumo import edit
+    from murakumo.importers.base import safe_name
+
+    entity = project.model.entity(table)
+    if entity is None:
+        return
+    have = {a.name for a in entity.attributes}
+    for name in names:
+        exact = safe_name(name, keep_leading=True)
+        old = safe_name(name)
+        if exact != old and old in have and exact not in have:
+            edit.rename_column(project, table, old, exact)
+
+
 def _fetch_from_snowflake(project: Project, declaration, entity, entity_set: str | None) -> dict[str, Any]:
     """The source's connection, fetching this table's columns (a SELECT of them, by their names in
     Snowflake) beside its other tables. A source fetched by its sign-in alone lists each table it
@@ -423,7 +457,7 @@ def _fetch_from_snowflake(project: Project, declaration, entity, entity_set: str
     table = entity.name
     where = _where(declaration, table, entity_set)
     _records_, originals = _snowflake_sample(project, declaration, table, entity_set)
-    by_name = {safe_name(k): original for k, original in originals.items()}
+    by_name = {safe_name(k, keep_leading=True): original for k, original in originals.items()}
     chosen = [by_name.get(a.name) for a in entity.stored_attributes]
     spec: dict[str, Any] = {"table": table}
     if where:
