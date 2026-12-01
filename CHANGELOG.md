@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.4 (2026-12-01)
 
 - Tables you import now land together where you are looking on the canvas (or right beside the
   other tables if that space is taken), in a compact block rather than one long column under
