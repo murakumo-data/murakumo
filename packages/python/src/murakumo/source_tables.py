@@ -1,14 +1,17 @@
 """A connected source's tables, offered to the model one at a time and column by column.
 
 Nothing is added to the model until it is chosen: a source lists what it can give (every table a
-Dynamics app can read; the tables a connection fetches), each table's columns come with what their
-values look like (from a small sample, so a choice can be made from the data), and only the chosen
-columns become the raw table. For Dynamics, only those columns are fetched too (``$select``).
+Dynamics app can read; every table in a Snowflake database, with its row count; the tables a
+connection fetches), each table's columns come with what their values look like (from a sample, so
+a choice can be made from the data), and only the chosen columns become the raw table. For
+Dynamics and Snowflake, only those columns are fetched too (``$select``; a SELECT of them).
 """
 
 from __future__ import annotations
 
 import json
+import threading
+import time
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -17,7 +20,9 @@ from murakumo import dynamics, extract
 from murakumo.project import Project
 
 SAMPLE_ROWS = 100
+SNOWFLAKE_ROWS = 1000  # read straight from the table, so a sample big enough to say how full each column is
 EXAMPLES = 3
+KEPT_FOR = 600  # seconds a Snowflake sample is kept: choosing columns and adding them read it once
 
 
 class SourceTableError(ValueError):
@@ -25,16 +30,20 @@ class SourceTableError(ValueError):
 
 
 def _declaration(project: Project, source: str):
+    from murakumo.generate.ingestion import connected
+
     declaration = next((d for d in project.manifest.sources if d.name.lower() == source.lower()), None)
     if declaration is None:
         raise SourceTableError(f"no source {source} in murakumo.yaml")
+    if declaration.connection is None:  # signed in to Snowflake: its sign-in fetches its rows
+        declaration = next((d for d in connected(project) if d.name == declaration.name), declaration)
     if declaration.connection is None:
         raise SourceTableError(f"{source} has no connection: connect it first (Sources → {source} → Connect…)")
     return declaration
 
 
 def _connection(declaration) -> dict[str, Any]:
-    return declaration.connection.model_dump(exclude_none=True)
+    return declaration.connection.model_dump(exclude_none=True, by_alias=True)
 
 
 def _landed(project: Project, source: str, table: str) -> Path:
@@ -65,6 +74,8 @@ def available(project: Project, source: str) -> list[dict[str, Any]]:
         except extract.ExtractError as exc:
             raise SourceTableError(dynamics.explain(str(exc))) from None
         return [{**t, **state(t["table"])} for t in found]
+    if connection.get("kind") == "snowflake":
+        return [{**t, **state(t["table"])} for t in _snowflake_tables(project, declaration)]
     return [
         {"table": table, "entity_set": None, "logical_name": None, "label": table, "custom": True, **state(table)}
         for table in declaration.tables()
@@ -104,9 +115,139 @@ def _landed_files(folder: Path) -> list[dict[str, Any]]:
         connection.close()
 
 
+# Snowflake -----------------------------------------------------------------------------------------
+
+_SAMPLES: dict[tuple[str, str, str], tuple[float, list[dict[str, Any]], dict[str, str]]] = {}
+_SAMPLES_LOCK = threading.Lock()
+
+
+def _snowflake_url(declaration) -> str:
+    url = (declaration.from_ or "").removeprefix("introspect:")
+    if not url.startswith("snowflake://"):
+        raise SourceTableError(f"{declaration.name} has no Snowflake sign-in: sign in to it in Sources first")
+    return url
+
+
+def _snowflake(declaration):
+    """A connection, kept open for this process: one browser sign-in (SSO) for the whole visit."""
+    from murakumo.importers import snowflake
+
+    try:
+        return snowflake.connect(_snowflake_url(declaration))
+    except snowflake.SnowflakeUnavailable as exc:
+        raise SourceTableError(str(exc)) from None
+
+
+def _quoted(*parts: str) -> str:
+    return ".".join('"' + p.replace('"', '""') + '"' for p in parts)
+
+
+def _raw_name(name: str) -> str:
+    return dynamics.table_name(name)
+
+
+def _snowflake_tables(project: Project, declaration) -> list[dict[str, Any]]:
+    """Every table and view in the source's database, with its row count: the same name in two
+    schemas gets the schema in front, so each raw table's name is its own."""
+    connection = _snowflake(declaration)
+    try:
+        cursor = connection.cursor()
+        cursor.execute(
+            "select table_schema, table_name, table_type, row_count, comment from information_schema.tables"
+            " where table_schema <> 'INFORMATION_SCHEMA' order by table_schema, table_name"
+        )
+        rows = cursor.fetchall()
+    except Exception as exc:  # noqa: BLE001 - the connector's own errors, said plainly
+        raise SourceTableError(f"cannot list {declaration.name}'s tables: {str(exc).strip().splitlines()[0]}") from None
+    finally:
+        connection.close()
+    # A raw table already made from a Snowflake table keeps its name.
+    made = {
+        ((e.properties or {}).get("schema", "").upper(), (e.properties or {}).get("table", "").upper()): e.name
+        for e in project.model.entities
+        if (e.source or "").lower() == declaration.name.lower() and (e.properties or {}).get("table")
+    }
+    counts: dict[str, int] = {}
+    for _schema, name, *_ in rows:
+        counts[_raw_name(name)] = counts.get(_raw_name(name), 0) + 1
+    found = []
+    for schema, name, kind, row_count, comment in rows:
+        table = made.get((schema.upper(), name.upper())) or (
+            _raw_name(name) if counts[_raw_name(name)] == 1 else _raw_name(f"{schema}_{name}")
+        )
+        found.append(
+            {
+                "table": table,
+                "entity_set": f"{schema}.{name}",  # where it is: schema and name as Snowflake has them
+                "logical_name": None,
+                "label": name.lower() if name == name.upper() else name,
+                "schema": schema,
+                "rows": row_count,
+                "view": "VIEW" in (kind or "").upper(),
+                "description": comment or None,
+                "custom": True,
+            }
+        )
+    return found
+
+
+def _where(declaration, table: str, entity_set: str | None) -> tuple[str, str] | None:
+    """A Snowflake table's schema and name: as listed, or as the source's connection names it."""
+    if entity_set and "." in entity_set:
+        schema, _, name = entity_set.partition(".")
+        return schema, name
+    for spec in _connection(declaration).get("tables", []):
+        if spec.get("table") == table and spec.get("schema"):
+            return spec["schema"], spec.get("name") or table.upper()
+    return None
+
+
+def _snowflake_sample(project: Project, declaration, table: str, entity_set: str | None):
+    """The first SNOWFLAKE_ROWS rows of a table, as they land (``C_NAME`` named c_name, values as
+    JSON has them), and each column's name in Snowflake. Kept a while, so choosing columns and
+    adding them read the table once."""
+    where = _where(declaration, table, entity_set)
+    key = (str(project.root), declaration.name, f"{where[0]}.{where[1]}" if where else table)
+    with _SAMPLES_LOCK:
+        kept = _SAMPLES.get(key)
+        if kept and time.monotonic() - kept[0] < KEPT_FOR:
+            return kept[1], kept[2]
+    connection = _snowflake(declaration)
+    try:
+        cursor = connection.cursor()
+        if where:
+            target = _quoted(*where)
+        else:
+            spec = next((q for q in _connection(declaration).get("tables", []) if q.get("table") == table), None)
+            if spec is None:
+                raise SourceTableError(f"{declaration.name} has no table {table}")
+            target = extract._snowflake_table(cursor, spec, None)
+            if target.lstrip().lower().startswith("select"):
+                target = f"({target})"
+        cursor.execute(f"select * from {target} limit {SNOWFLAKE_ROWS}")
+        originals = {extract._fold(d[0]): d[0] for d in cursor.description}
+        names = list(originals)
+        records = [
+            json.loads(json.dumps(dict(zip(names, row, strict=True)), default=extract._json_default))
+            for row in cursor.fetchall()
+        ]
+    except (SourceTableError, extract.ExtractError):
+        raise
+    except Exception as exc:  # noqa: BLE001 - the connector's own errors, said plainly
+        raise SourceTableError(f"cannot read {table} from Snowflake: {str(exc).strip().splitlines()[0]}") from None
+    finally:
+        connection.close()
+    with _SAMPLES_LOCK:
+        _SAMPLES[key] = (time.monotonic(), records, originals)
+    return records, originals
+
+
 def _records(project: Project, declaration, table: str, entity_set: str | None) -> list[dict[str, Any]]:
-    """A sample of a table's records: from Dynamics itself, else what landed, else one request."""
+    """A sample of a table's records: from Dynamics or Snowflake itself, else what landed, else one
+    request."""
     connection = _connection(declaration)
+    if connection.get("kind") == "snowflake":
+        return _snowflake_sample(project, declaration, table, entity_set)[0]
     if dynamics.is_dynamics(connection):
         try:
             return dynamics.sample(connection, entity_set or table, SAMPLE_ROWS)
@@ -259,6 +400,8 @@ def add(
         spec["params"] = {"$select": ",".join(sorted(dict.fromkeys(selected)))}
         others = [e for e in connection.get("endpoints", []) if e.get("table") != table]
         new_connection = {**dynamics.with_labels(connection), "endpoints": [*others, spec]}
+    elif connection.get("kind") == "snowflake":
+        new_connection = _fetch_from_snowflake(project, declaration, entity, entity_set)
     elif table not in declaration.tables():
         raise SourceTableError(f"{source} does not fetch {table}")
     return {
@@ -269,6 +412,30 @@ def add(
         "key": next((a.name for a in entity.attributes if a.key and a.key.value == "primary"), None),
         "connection": new_connection,
     }
+
+
+def _fetch_from_snowflake(project: Project, declaration, entity, entity_set: str | None) -> dict[str, Any]:
+    """The source's connection, fetching this table's columns (a SELECT of them, by their names in
+    Snowflake) beside its other tables. A source fetched by its sign-in alone lists each table it
+    fetched before too, so nothing stops being fetched."""
+    from murakumo.importers.base import safe_name
+
+    table = entity.name
+    where = _where(declaration, table, entity_set)
+    _records_, originals = _snowflake_sample(project, declaration, table, entity_set)
+    by_name = {safe_name(k): original for k, original in originals.items()}
+    chosen = [by_name.get(a.name) for a in entity.stored_attributes]
+    spec: dict[str, Any] = {"table": table}
+    if where:
+        entity.properties = {**(entity.properties or {}), "schema": where[0], "table": where[1]}
+        if all(chosen):
+            columns = ", ".join(_quoted(c) for c in chosen)  # type: ignore[arg-type]
+            spec["source"] = f"select {columns} from {_quoted(*where)}"
+        else:  # a column it had before is not in the table now: fetch them all
+            spec.update({"schema": where[0], "name": where[1]})
+    connection = _connection(declaration)
+    tables = [t for t in connection.get("tables", []) if t.get("table") != table]
+    return {**connection, "kind": "snowflake", "tables": [*tables, spec]}
 
 
 def fetched_columns(project: Project, table: str) -> tuple[str, dict[str, Any]] | None:

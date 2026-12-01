@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- **Load raw data** asks how: straight from each source Murakumo is connected to, or from a file you
+  have (CSV, JSON, Parquet or Excel) into a raw table. A source's own **Fetch and load** asks too.
+- A database or Snowflake source can be fetched as a sample: the first 1,000 rows of each table to
+  start (or 100, or every row), so a huge table no longer takes minutes or times out before you can
+  look at it. `murakumo ingest --rows 1000` does the same. A sample replaces the last one, so
+  fetching it again does not add the same rows twice; fetching every row later replaces the sample.
+- Snowflake tables are chosen like Dynamics ones: **Choose tables…** in Sources (or Add table on the
+  canvas) lists every table in the database with its row count, and each column's type, how full it
+  is and a few of its values, from the table's first 1,000 rows. Only the columns you tick are
+  fetched. One sign-in serves the whole visit, so the browser does not open for each table.
+- A Snowflake table's schema is now used to find it (it was written where the fetch never read it),
+  so two tables with the same name in different schemas no longer clash.
+
 ## 1.5.4 (2026-12-01)
 
 - Tables you import now land together where you are looking on the canvas (or right beside the

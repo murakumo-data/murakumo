@@ -143,6 +143,13 @@ def ingest_command(
     source: str | None = typer.Option(None, "--source", help="Only this source."),
     table: str | None = typer.Option(None, "--table", help="Only this table."),
     load: bool = typer.Option(False, "--load", help="Then load what landed into the raw tables (murakumo load)."),
+    rows: int | None = typer.Option(
+        None,
+        "--rows",
+        min=1,
+        help="Databases and Snowflake: only this many rows of each table, a sample to model from. It replaces "
+        "the last sample; leave it out to fetch every row.",
+    ),
     environment: str | None = typer.Option(None, "--env", help="With --load: the environment. Default: your own."),
     prefix: str | None = typer.Option(None, "--prefix", help="With --load: the schemas under this prefix."),
     project_path: Path = ProjectOption,
@@ -161,7 +168,7 @@ def ingest_command(
             console.print("Loaded into the raw tables by dlt. Build with [bold]murakumo build[/bold].")
             return
         with console.status("Fetching..."):
-            results = ingest.run(project, source, table)
+            results = ingest.run(project, source, table, rows=rows)
     except ingest.IngestError as exc:
         fail(str(exc))
         raise typer.Exit(1) from None
@@ -172,7 +179,8 @@ def ingest_command(
             fail(f"{fetched.source}: {fetched.error}")
             continue
         for name, (count, files) in fetched.tables.items():
-            console.print(f"  {fetched.source}.{name}: {count} new, {len(files)} file(s) landed")
+            what = f"{count} row(s), a sample" if rows else f"{count} new"
+            console.print(f"  {fetched.source}.{name}: {what}, {len(files)} file(s) landed")
     if failed:
         raise typer.Exit(1)
     if load:

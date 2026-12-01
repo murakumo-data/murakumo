@@ -34,7 +34,7 @@ export function SourceTablePicker({ source, run, onAdded }: { source: string; ru
     // Without a search, a long list shows what is fetched or on the canvas, and the organisation's
     // own tables (Dynamics has hundreds of its own); a short one shows them all.
     const matches = q
-      ? all.filter((t) => `${t.label} ${t.table} ${t.entity_set ?? ''}`.toLowerCase().includes(q))
+      ? all.filter((t) => `${t.label} ${t.table} ${t.entity_set ?? ''} ${t.schema ?? ''}`.toLowerCase().includes(q))
       : all.length <= SHORT
         ? all
         : all.filter((t) => t.fetched || t.in_model || t.custom)
@@ -62,7 +62,7 @@ export function SourceTablePicker({ source, run, onAdded }: { source: string; ru
   return (
     <div className="source-tables">
       {error && <p className="stack__problem stack__problem--error">{error}</p>}
-      {!tables && !error && <p className="muted small">Asking {source} for its tables…</p>}
+      {!tables && !error && <p className="muted small">Asking {source} for its tables… (a sign-in may open in your browser)</p>}
       {tables && (
         <>
           <p className="muted small">
@@ -83,6 +83,9 @@ export function SourceTablePicker({ source, run, onAdded }: { source: string; ru
                     <Table2 size={13} /> {t.label}
                   </span>
                   <span className="source-tables__state">
+                    {t.schema && <span className="muted small">{t.schema}</span>}
+                    {t.rows != null && <span className="muted small">{t.rows.toLocaleString()} rows</span>}
+                    {t.view && <span className="badge badge--quiet">view</span>}
                     {t.label !== t.table && <code>{t.table}</code>}
                     {t.in_model ? (
                       <span className="badge badge--quiet">
@@ -91,7 +94,7 @@ export function SourceTablePicker({ source, run, onAdded }: { source: string; ru
                     ) : t.landed ? (
                       <span className="badge badge--warning">fetched, not on the canvas</span>
                     ) : null}
-                    {t.custom && t.entity_set && <span className="badge badge--quiet">yours</span>}
+                    {t.custom && t.entity_set && !t.schema && <span className="badge badge--quiet">yours</span>}
                   </span>
                 </button>
               </li>
@@ -166,12 +169,13 @@ function ColumnChooser({
         {table.label} {table.label !== table.table && <code>{table.table}</code>}
       </h4>
       {error && <p className="stack__problem stack__problem--error">{error}</p>}
-      {!info && !error && <p className="muted small">Reading a sample of its rows…</p>}
+      {!info && !error && <p className="muted small">Reading {table.schema ? 'its first 1,000 rows' : 'a sample of its rows'}…</p>}
       {info && (
         <>
           <p className="muted small">
-            {columns.length} columns, from a sample of {info.rows} row{info.rows === 1 ? '' : 's'}. Tick the ones you want: only those go on the
-            canvas{table.entity_set ? ' and are fetched' : ''}.
+            {columns.length} columns, from {table.schema ? 'its first' : 'a sample of'} {info.rows.toLocaleString()} row{info.rows === 1 ? '' : 's'}
+            {table.rows ? ` of ${table.rows.toLocaleString()}` : ''}. Tick the ones you want: only those go on the canvas
+            {table.entity_set ? ' and are fetched' : ''}.
             {always.size > 0 && ` ${[...always].join(' and ')} ${always.size === 1 ? 'is' : 'are'} always kept: the row’s id and when it changed.`}
           </p>
           {labels && (

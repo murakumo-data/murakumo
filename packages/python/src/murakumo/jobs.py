@@ -155,10 +155,13 @@ def command(root: Path, kind: str, options: dict[str, Any]) -> tuple[str, list[s
             args += ["--source", _name(options["source"], "the source")]
         if options.get("table"):
             args += ["--table", _name(options["table"], "the table")]
+        if options.get("rows"):
+            args += ["--rows", str(_count(options["rows"], "the number of rows"))]
         if options.get("load"):
             args.append("--load")
             _common(options, args)
-            return f"Fetch and load {options.get('source') or 'the sources'}", args
+            what = f"Fetch and load {options.get('source') or 'the sources'}"
+            return (f"{what} ({options['rows']:,} rows a table)" if options.get("rows") else what), args
         return f"Fetch {options.get('source') or 'the sources'}", args
     if kind == "load":
         args = ["load"]

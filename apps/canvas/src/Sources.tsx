@@ -6,6 +6,9 @@ import { api, ApiError, type BrowseSchema, type Connection, type ImportReport, t
 import { UploadButton } from './Build'
 import { ConnectionEditor } from './Connection'
 import { SignIn } from './SignIn'
+import { LoadDialog } from './LoadData'
+import { sampleable } from './sample'
+import { SourceTablePicker } from './SourceTables'
 
 type Run = (action: () => Promise<State>) => Promise<boolean>
 
@@ -56,6 +59,7 @@ type View =
   | { kind: 'reimport'; source: SourceInfo }
   | { kind: 'connect'; name: string }
   | { kind: 'signin'; name: string; as?: string }
+  | { kind: 'tables'; name: string }
 
 export function SourcesPanel({
   state,
@@ -71,6 +75,7 @@ export function SourcesPanel({
   const [view, setView] = useState<View>({ kind: 'list' })
   const [adding, setAdding] = useState(false)
   const [removing, setRemoving] = useState<string | null>(null)
+  const [loading, setLoading] = useState<string | null>(null) // a source to fetch and load, asking how many rows
   // How each source's data is fetched (its connection, in murakumo.yaml), read with the stack.
   const [connections, setConnections] = useState<Record<string, Connection | null>>({})
   const [fetched, setFetched] = useState<string[]>([]) // with a connection, or signed in to Snowflake
@@ -113,6 +118,20 @@ export function SourcesPanel({
           setView(fresh ? { kind: 'browse', source: fresh } : { kind: 'list' })
         }}
       />
+    )
+  }
+
+  if (view.kind === 'tables') {
+    return (
+      <div className="sources">
+        <BackBar onBack={() => setView({ kind: 'list' })} title={view.name} />
+        <h3 className="section__title">Choose {view.name}’s tables</h3>
+        <SourceTablePicker
+          source={view.name}
+          run={run}
+          onAdded={(table) => onMessage(`${table} is on the canvas. Next: Fetch and load ${view.name}.`)}
+        />
+      </div>
     )
   }
 
@@ -202,10 +221,21 @@ export function SourcesPanel({
                 {(connections[s.name] || fetched.includes(s.name)) && (
                   <button
                     className="button button--small"
-                    title={`Fetch what is new from ${s.name} only, then load it into its raw tables`}
-                    onClick={() => startJob('ingest', { source: s.name, load: true })}
+                    title={`Fetch from ${s.name} only, then load it into its raw tables`}
+                    onClick={() =>
+                      sampleable(connections[s.name]?.kind ?? s.kind) ? setLoading(s.name) : startJob('ingest', { source: s.name, load: true })
+                    }
                   >
                     Fetch and load
+                  </button>
+                )}
+                {fetched.includes(s.name) && (connections[s.name]?.kind ?? s.kind) === 'snowflake' && (
+                  <button
+                    className="button button--small"
+                    title="Every table in the database with its row count; each column's type and how full it is, from its first 1,000 rows"
+                    onClick={() => setView({ kind: 'tables', name: s.name })}
+                  >
+                    Choose tables…
                   </button>
                 )}
                 {SIGNIN.includes(s.kind ?? '') && (
@@ -228,6 +258,9 @@ export function SourcesPanel({
           </li>
         ))}
       </ul>
+      {loading && (
+        <LoadDialog state={state} connected={fetched} only={loading} startJob={startJob} onClose={() => setLoading(null)} />
+      )}
       {state.editable &&
         (adding ? (
           <AddSource

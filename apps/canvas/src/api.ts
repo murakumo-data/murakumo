@@ -318,6 +318,10 @@ export type SourceTable = {
   columns_in_model: number
   fetched: boolean
   landed: boolean
+  schema?: string | null // Snowflake: the schema it is in
+  rows?: number | null // Snowflake: how many rows it has (none for a view)
+  view?: boolean
+  description?: string | null
 }
 export type SourceColumn = {
   key: string // as the source names it
