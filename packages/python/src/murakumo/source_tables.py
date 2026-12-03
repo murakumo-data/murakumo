@@ -16,7 +16,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from murakumo import dynamics, extract
+from murakumo import dynamics, extract, install
 from murakumo.project import Project
 
 SAMPLE_ROWS = 100
@@ -105,7 +105,7 @@ def _landed_files(folder: Path) -> list[dict[str, Any]]:
     try:
         import duckdb
     except ImportError:
-        raise SourceTableError("reading landed files needs DuckDB: pip install 'murakumo[duckdb]'") from None
+        raise SourceTableError(f"reading landed files needs DuckDB: {install.hint('duckdb')}") from None
     newest = files[-1]
     connection = duckdb.connect()
     try:

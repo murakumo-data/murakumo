@@ -22,7 +22,7 @@ import os
 from dataclasses import asdict, dataclass, field
 from typing import Any, Protocol
 
-from murakumo import edit
+from murakumo import edit, install
 from murakumo.ir.model import Classification, Entity, EntityKind, Layer
 from murakumo.project import Project
 
@@ -107,7 +107,7 @@ class AnthropicProvider:
         try:
             import anthropic
         except ImportError:
-            raise AssistantError("the assistant needs Anthropic's SDK: pip install 'murakumo[ai]'") from None
+            raise AssistantError(f"the assistant needs Anthropic's SDK: {install.hint('ai')}") from None
         key = os.environ.get(self.key_env) if self.key_env else None
         # With no key in the variable, the SDK looks for its own credentials (`ant auth login`).
         client = anthropic.Anthropic(api_key=key) if key else anthropic.Anthropic()

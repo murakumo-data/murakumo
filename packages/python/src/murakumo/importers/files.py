@@ -9,6 +9,7 @@ import re
 from pathlib import PurePosixPath
 from typing import Any
 
+from murakumo import install
 from murakumo.diagnostics import warning
 from murakumo.importers.base import SourceImport, safe_name
 from murakumo.importers.database import SourceUnavailable
@@ -66,7 +67,7 @@ def describe(location: str, fmt: str) -> list[tuple[str, str, bool]]:
     try:
         import duckdb
     except ImportError:
-        raise SourceUnavailable("reading files needs DuckDB: pip install 'murakumo[duckdb]'") from None
+        raise SourceUnavailable(f"reading files needs DuckDB: {install.hint('duckdb')}") from None
     connection = duckdb.connect()
     try:
         rows: list[Any] = connection.execute(f"describe select * from {READERS[fmt]}(?)", [location]).fetchall()

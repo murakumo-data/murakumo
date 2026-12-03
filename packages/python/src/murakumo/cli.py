@@ -9,7 +9,7 @@ from pathlib import Path
 
 import typer
 
-from murakumo import __version__
+from murakumo import __version__, install
 from murakumo.console import LEGEND, console, err_console, print_checks, print_diagnostics
 from murakumo.diagnostics import Level
 from murakumo.guide import Status, run_checks
@@ -429,7 +429,7 @@ def canvas(
 
         from murakumo import server
     except ImportError:
-        err_console.print("[red]error:[/red] the canvas is not installed: pip install 'murakumo[canvas]'")
+        err_console.print(f"[red]error:[/red] the canvas is not installed: {install.hint('canvas')}")
         raise typer.Exit(1) from None
 
     static = server.canvas_files()

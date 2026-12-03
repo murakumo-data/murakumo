@@ -11,7 +11,6 @@ seconds and, on a cloud warehouse, wakes it up.
 
 from __future__ import annotations
 
-import importlib.util
 import os
 import re
 import shutil
@@ -26,6 +25,7 @@ from murakumo.generate import compare, generate
 from murakumo.generate.dbt import profiles
 from murakumo.generate.plan import build_plan
 from murakumo.generate.targets import target_for
+from murakumo.install import install_command, installed
 from murakumo.manifest import Orchestrator, Warehouse
 from murakumo.migrate import MIGRATIONS_DIR
 from murakumo.project import Project
@@ -66,34 +66,6 @@ class Check:
 
 
 # How to install things into the environment murakumo itself runs in ------------------------------
-
-
-def installed(module: str) -> bool:
-    try:
-        return importlib.util.find_spec(module) is not None
-    except (ImportError, ValueError):
-        return False
-
-
-def install_command(extras: list[str], packages: list[str]) -> str:
-    """The command that adds ``extras`` and ``packages`` to the environment murakumo runs in."""
-    extras = sorted(set(extras))
-    if os.environ.get("MURAKUMO_LAUNCHER") == "npm":  # started by the npm package, through uvx
-        settings = []
-        if extras:
-            current = [e for e in os.environ.get("MURAKUMO_EXTRAS", "").split(",") if e.strip()]
-            settings.append(f'MURAKUMO_EXTRAS="{",".join(sorted(set(current + extras)))}"')
-        if packages:
-            current = os.environ.get("MURAKUMO_WITH", "").split()
-            settings.append(f'MURAKUMO_WITH="{" ".join(sorted(set(current + packages)))}"')
-        return f"export {' '.join(settings)}   # then run murakumo again; add it to ~/.zshrc to keep it"
-    requirement = f'"murakumo[{",".join(extras)}]"' if extras else "murakumo"
-    if "/uv/tools/" in sys.prefix.replace("\\", "/"):  # installed with `uv tool install`
-        withs = "".join(f" --with {p}" for p in packages)
-        return f"uv tool install --force {requirement}{withs}"
-    if installed("pip"):
-        return f"pip install {requirement} {' '.join(packages)}".rstrip()
-    return f"uv pip install {requirement} {' '.join(packages)}".rstrip()  # a uv-made venv has no pip
 
 
 # Warehouse ----------------------------------------------------------------------------------------

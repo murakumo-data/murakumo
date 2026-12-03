@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 import yaml
@@ -159,16 +160,62 @@ def test_orchestrator_is_guidance_only(tmp_path, monkeypatch):
     assert check.numbered and any("astronomer.io" in link for link in check.docs)
 
 
-def test_install_command(monkeypatch):
-    monkeypatch.setattr(guide.sys, "prefix", "/Users/me/.local/share/uv/tools/murakumo")
+def test_install_command(monkeypatch, tmp_path):
+    from murakumo import install
+
+    monkeypatch.delenv("MURAKUMO_LAUNCHER", raising=False)
+    tool = tmp_path / "uv" / "tools" / "murakumo"
+    tool.mkdir(parents=True)
+    monkeypatch.setattr(install.sys, "prefix", str(tool))
+    monkeypatch.setattr(install, "present_extras", lambda: [])  # no receipt: what is importable
     assert install_command(["snowflake"], ["dbt-snowflake"]) == (
-        'uv tool install --force "murakumo[snowflake]" --with dbt-snowflake'
+        "uv tool install --force --python '>=3.11' \"murakumo[snowflake]\" --with dbt-snowflake"
     )
-    monkeypatch.setattr(guide.sys, "prefix", "/Users/me/project/.venv")
-    monkeypatch.setattr(guide, "installed", lambda module: module == "pip")
-    assert install_command(["canvas"], []) == 'pip install "murakumo[canvas]"'
-    monkeypatch.setattr(guide, "installed", lambda module: False)
+    # What it was installed with stays: adding verify does not take canvas and snowflake away.
+    (tool / "uv-receipt.toml").write_text(
+        '[tool]\nrequirements = [\n    { name = "murakumo", extras = ["canvas", "snowflake"] },\n'
+        '    { name = "dbt-snowflake" },\n]\npython = ">=3.11"\n'
+    )
+    assert install_command(["verify"], []) == (
+        "uv tool install --force --python '>=3.11' \"murakumo[canvas,snowflake,verify]\" --with dbt-snowflake"
+    )
+    monkeypatch.setattr(install.sys, "prefix", "/Users/me/project/.venv")
+    monkeypatch.setattr(install, "present_extras", lambda: ["canvas"])
+    monkeypatch.setattr(install, "installed", lambda module: module == "pip")
+    assert install_command(["duckdb"], []) == 'pip install "murakumo[canvas,duckdb]"'
+    monkeypatch.setattr(install, "installed", lambda module: False)
     assert install_command(["canvas"], []) == 'uv pip install "murakumo[canvas]"'
+
+
+def test_installed_extras_are_found_from_what_is_importable():
+    from murakumo import install
+
+    found = install.present_extras()
+    assert "canvas" in found and "verify" in found  # the dev environment has fastapi, uvicorn and dbt-duckdb
+
+
+def test_every_missing_feature_says_to_keep_the_rest(monkeypatch, tmp_path):
+    """The errors for a missing extra all give the one command, which keeps the others."""
+    from murakumo import install
+
+    monkeypatch.delenv("MURAKUMO_LAUNCHER", raising=False)
+    tool = tmp_path / "uv" / "tools" / "murakumo"
+    tool.mkdir(parents=True)
+    receipt = '[tool]\nrequirements = [{ name = "murakumo", extras = ["canvas", "verify"] }]\n'
+    (tool / "uv-receipt.toml").write_text(receipt)
+    monkeypatch.setattr(install.sys, "prefix", str(tool))
+    expected = "uv tool install --force --python '>=3.11' \"murakumo[canvas,snowflake,verify]\""
+    assert install.hint("snowflake") == expected
+    source = Path(install.__file__).parent
+    stale = [
+        f"{path.relative_to(source)}:{n}"
+        for path in source.rglob("*.py")
+        if "templates" not in path.parts
+        for n, line in enumerate(path.read_text().splitlines(), 1)
+        if "pip install 'murakumo[" in line or 'pip install "murakumo[' in line
+    ]
+    # Text written into generated projects (their own README) may say pip; nothing Murakumo tells you does.
+    assert stale == ["assistant.py:99", "generate/managed.py:397"], stale
 
 
 def test_install_command_through_the_npm_launcher(monkeypatch):

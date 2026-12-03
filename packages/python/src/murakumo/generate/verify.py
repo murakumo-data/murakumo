@@ -51,16 +51,21 @@ def _need_dbt(warehouse: Warehouse, what: str) -> None:
     """Fail clearly when dbt or the warehouse's adapter is not installed."""
     import importlib
 
+    from murakumo import install
+
     adapter = target_for(warehouse).adapter
-    package = "'murakumo[verify]'" if warehouse is Warehouse.DUCKDB else adapter
+    if warehouse is Warehouse.DUCKDB:
+        command = install.hint("verify")
+    elif warehouse is Warehouse.SNOWFLAKE:  # its extra is the connector; dbt's adapter goes beside it
+        command = install.install_command(["snowflake"], [adapter])
+    else:
+        command = install.hint(warehouse.value)
     try:
         import dbt.cli.main  # noqa: F401
 
         importlib.import_module("dbt.adapters." + adapter.removeprefix("dbt-"))
     except ImportError:
-        raise SourceUnavailable(
-            f"{what} on {warehouse.value} needs dbt and its adapter: pip install {package}"
-        ) from None
+        raise SourceUnavailable(f"{what} on {warehouse.value} needs dbt and its adapter: {command}") from None
 
 
 def _backend_for(warehouse: Warehouse):

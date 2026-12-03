@@ -10,8 +10,8 @@ curl -fsSL https://murakumo.sh | sh
 
 It finds [uv](https://docs.astral.sh/uv/), or installs it into your home folder, then runs
 `uv tool install "murakumo[canvas,verify,duckdb]"` with Python 3.11 or later (downloading one if
-you have none). No sudo, nothing system-wide; running it again upgrades Murakumo. Options go after
-`sh -s --`:
+you have none). No sudo, nothing system-wide; running it again upgrades Murakumo, keeping every
+extra and package it was installed with. Options go after `sh -s --`:
 
 ```bash
 curl -fsSL https://murakumo.sh | sh -s -- --version 1.5.6 --extras snowflake
@@ -20,11 +20,16 @@ curl -fsSL https://murakumo.sh | sh -s -- --version 1.5.6 --extras snowflake
 | Option | Environment variable | What it does |
 | --- | --- | --- |
 | `--version X` | `MURAKUMO_VERSION` | Install that version, not the latest |
-| `--extras A,B` | `MURAKUMO_EXTRAS` | Add extras to `canvas,verify,duckdb`; running it again without them goes back to those three |
+| `--extras A,B` | `MURAKUMO_EXTRAS` | Add extras to `canvas,verify,duckdb` and any installed before; they are kept when it runs again |
 | `--no-uv` | `MURAKUMO_NO_UV=1` | Stop, rather than install uv, if it is missing |
 
 Read it first if you like: [website/home/install.sh](../website/home/install.sh), served from
 [murakumo.sh](https://murakumo.sh). Remove Murakumo with `uv tool uninstall murakumo`.
+
+To upgrade, run it again, or run `uv tool upgrade murakumo`: both keep every extra you have. When
+Murakumo says something is missing (Snowflake, say), the command it gives adds that and keeps the
+rest too. `uv tool install --force "murakumo[snowflake]"` on its own would not: it installs exactly
+the extras it names, so it takes away the ones it leaves out.
 
 Or with pip, on any system:
 

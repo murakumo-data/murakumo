@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
-from murakumo import secret_file
+from murakumo import install, secret_file
 
 
 class SignInError(ValueError):
@@ -360,6 +360,8 @@ def form(root: Path, source: str, url: str | None, kind_name: str) -> dict[str, 
         "signed_in": bool(url) and signed_in(url or ""),
         "from_environment": bool(url) and not signed_in(url or "") and kind_of_url(url or "") is kind,
         "extra": kind.extra,
+        # How to add what it needs, keeping every extra you have: none when it is there already.
+        "install": install.hint(kind.extra) if kind.extra and kind.extra not in install.current()[0] else None,
     }
 
 
