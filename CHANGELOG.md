@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.7 (2026-12-03)
 
 - Installing what a feature needs no longer takes away what you had. The command Murakumo gave
   (`uv tool install --force "murakumo[verify]"`) installs exactly the extras it names, so adding

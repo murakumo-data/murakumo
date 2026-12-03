@@ -14,7 +14,7 @@ you have none). No sudo, nothing system-wide; running it again upgrades Murakumo
 extra and package it was installed with. Options go after `sh -s --`:
 
 ```bash
-curl -fsSL https://murakumo.sh | sh -s -- --version 1.5.6 --extras snowflake
+curl -fsSL https://murakumo.sh | sh -s -- --version 1.5.7 --extras snowflake
 ```
 
 | Option | Environment variable | What it does |
