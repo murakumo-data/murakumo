@@ -74,7 +74,11 @@ class SqlBackend:
         try:
             self.connection = self.connect()
         except ImportError:
-            raise SourceUnavailable(f"{self.warehouse.value} needs its driver: pip install {self.driver}") from None
+            from murakumo import install
+
+            raise SourceUnavailable(
+                f"{self.warehouse.value} needs its driver: {install.hint(self.warehouse.value)}"
+            ) from None
         except SourceUnavailable:
             raise
         except Exception as exc:  # noqa: BLE001 - each driver has its own errors

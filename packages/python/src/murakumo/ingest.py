@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from murakumo import extract
+from murakumo import extract, install
 from murakumo.generate.ingestion import connected, settings
 from murakumo.project import Project
 
@@ -89,7 +89,7 @@ def run_dlt(project: Project, source: str | None = None) -> list[str]:
         raise IngestError("generated/ingestion/dlt/pipeline.py is not there yet: run `murakumo generate`")
     if importlib.util.find_spec("dlt") is None:
         raise IngestError(
-            'dlt is not installed beside Murakumo: add the extra (`pip install "murakumo[dlt]"`), or run '
+            f"dlt is not installed beside Murakumo: add the extra (`{install.hint('dlt')}`), or run "
             "`python generated/ingestion/dlt/pipeline.py` where dlt is installed"
         )
     done = subprocess.run(  # noqa: S603 - our own generated script, with this Python

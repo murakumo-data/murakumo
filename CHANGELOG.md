@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Installing what a feature needs no longer takes away what you had. The command Murakumo gave
+  (`uv tool install --force "murakumo[verify]"`) installs exactly the extras it names, so adding
+  verify removed snowflake and canvas, and the next one removed verify again. Every install command
+  Murakumo gives (in errors, `murakumo setup` and the canvas's sign-in) now names every extra and
+  package already installed, as well as the new one.
+- Running the install script again (`curl -fsSL https://murakumo.sh | sh`) keeps the extras and
+  packages Murakumo was installed with; it went back to `canvas,verify,duckdb`. `uv tool upgrade
+  murakumo` always kept them.
+
 ## 1.5.6 (2026-12-01)
 
 - A database or Snowflake column that starts with an underscore keeps it: `_message_id` (a table's

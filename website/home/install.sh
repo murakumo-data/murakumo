@@ -13,7 +13,7 @@
 # Options, after `sh -s --`:   curl -fsSL https://murakumo.sh | sh -s -- --version 1.1.0
 #   --version X     install that version (default: the latest)
 #   --extras A,B    add extras, e.g. snowflake,postgres (canvas, verify and duckdb are always in;
-#                   running it again without --extras goes back to just those)
+#                   running it again keeps every extra and package installed before)
 #   --no-uv         do not install uv; stop and say how if it is missing
 #   --help          show this
 # The same as environment variables: MURAKUMO_VERSION, MURAKUMO_EXTRAS, MURAKUMO_NO_UV=1.
@@ -44,7 +44,7 @@ Install Murakumo with uv (installing uv first if it is missing).
 
   --version X     install that version (default: the latest)
   --extras A,B    add extras, e.g. snowflake,postgres (canvas, verify and duckdb are always in;
-                  running it again without --extras goes back to just those)
+                  running it again keeps every extra and package installed before)
   --no-uv         do not install uv; stop and say how if it is missing
   --help          show this
 
@@ -56,6 +56,38 @@ EOF
 # The extras, base ones first and each once: "snowflake, postgres" -> canvas,verify,duckdb,snowflake,postgres
 extras_list() {
     printf '%s,%s' "$BASE_EXTRAS" "$1" | tr -d ' ' | tr ',' '\n' | awk 'NF && !seen[$0]++' | paste -sd, -
+}
+
+# What Murakumo was installed with before, from uv's record of it: its extras ("canvas,snowflake")
+# and the packages beside it ("dbt-snowflake"). Running this again keeps them: installing names
+# exactly what the environment holds, so leaving one out would take it away.
+receipt() {
+    tool_dir=$("$UV" tool dir 2>/dev/null) || return 0
+    file="$tool_dir/murakumo/uv-receipt.toml"
+    [ -f "$file" ] || return 0
+    # The requirements list, on one line: [{ name = "murakumo", extras = ["a", "b"] }, { name = "x" }]
+    awk '{ text = text " " $0 }
+        END {
+            start = index(text, "requirements = ")
+            if (!start) exit
+            text = substr(text, start + 15)
+            depth = 0
+            for (i = 1; i <= length(text); i++) {
+                c = substr(text, i, 1)
+                printf "%s", c
+                if (c == "[") depth++
+                if (c == "]" && --depth == 0) break
+            }
+            print ""
+        }' "$file"
+}
+
+previous_extras() {
+    receipt | grep -o 'name = "murakumo"[^}]*' | grep -o 'extras = \[[^]]*\]' | grep -o '"[^"]*"' | tr -d '"' | paste -sd, -
+}
+
+previous_packages() {
+    receipt | grep -o '{[^}]*}' | grep -v 'name = "murakumo"' | sed -n 's/.*name = "\([^"]*\)".*/\1/p'
 }
 
 find_uv() {
@@ -123,13 +155,19 @@ Or install with pip: pip install \"murakumo[$BASE_EXTRAS]\""
         install_uv
     fi
 
-    requirement="murakumo[$(extras_list "$extras")]"
+    kept=$(previous_extras || true)
+    requirement="murakumo[$(extras_list "$kept,$extras")]"
     [ -n "$version" ] && requirement="$requirement==$version"
+    set --
+    for package in $(previous_packages || true); do
+        set -- "$@" --with "$package"
+    done
 
-    step "Installing $requirement"
+    step "Installing $requirement${1:+ $*}"
+    [ -n "$kept" ] && say "Keeping what was installed before: $kept${1:+ and $*}. To start afresh: uv tool uninstall murakumo"
     # Murakumo needs Python 3.11 or later: use one you have, or let uv download one. Without this,
     # uv takes the first Python it finds, such as macOS's 3.9.
-    "$UV" tool install --upgrade --python '>=3.11' "$requirement"
+    "$UV" tool install --upgrade --python '>=3.11' "$requirement" "$@"
 
     # Where uv put the command, and whether a new shell will find it.
     bin_dir=$("$UV" tool dir --bin 2>/dev/null || printf '%s' "$HOME/.local/bin")

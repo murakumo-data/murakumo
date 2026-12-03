@@ -196,9 +196,10 @@ export function SignIn({
           </button>
         )}
       </div>
-      {form.extra && (
+      {form.install && (
         <p className="muted small">
-          Needs <code>murakumo[{form.extra}]</code>: <code>uv tool install 'murakumo[canvas,{form.extra}]'</code>.
+          Needs <code>murakumo[{form.extra}]</code>, which is not installed. This adds it and keeps everything you have:{' '}
+          <code>{form.install}</code>
         </p>
       )}
     </div>

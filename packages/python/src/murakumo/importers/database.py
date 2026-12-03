@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
+from murakumo import install
 from murakumo.diagnostics import warning
 from murakumo.importers.base import SourceImport, fk_relationship, safe_name, unique_names
 from murakumo.importers.typemap import sql_to_logical
@@ -97,7 +98,7 @@ def connect(url: str) -> Any:
         try:
             import duckdb
         except ImportError:
-            raise SourceUnavailable("DuckDB support is not installed: pip install 'murakumo[duckdb]'") from None
+            raise SourceUnavailable(f"DuckDB support is not installed: {install.hint('duckdb')}") from None
         path = real.removeprefix("duckdb:").removeprefix("///").removeprefix("//") or ":memory:"
         try:
             return duckdb.connect(path, read_only=path != ":memory:")
@@ -106,7 +107,7 @@ def connect(url: str) -> Any:
     try:
         import psycopg
     except ImportError:
-        raise SourceUnavailable("PostgreSQL support is not installed: pip install 'murakumo[postgres]'") from None
+        raise SourceUnavailable(f"PostgreSQL support is not installed: {install.hint('postgres')}") from None
     from murakumo import signin
 
     try:
@@ -294,7 +295,7 @@ def _bigquery(url: str) -> tuple[list[Column], dict, list, dict, dict]:
     try:
         from google.cloud import bigquery
     except ImportError:
-        raise SourceUnavailable("BigQuery support is not installed: pip install 'murakumo[bigquery]'") from None
+        raise SourceUnavailable(f"BigQuery support is not installed: {install.hint('bigquery')}") from None
     try:
         if v.get("auth") == "service_account":
             client = bigquery.Client.from_service_account_json(
@@ -349,7 +350,7 @@ def _databricks(url: str) -> tuple[list[Column], dict, list, dict, dict]:
     try:
         from databricks import sql
     except ImportError:
-        raise SourceUnavailable("Databricks support is not installed: pip install 'murakumo[databricks]'") from None
+        raise SourceUnavailable(f"Databricks support is not installed: {install.hint('databricks')}") from None
     catalog = v["catalog"].replace("`", "")
     try:
         connection = sql.connect(server_hostname=v["host"], http_path=v["http_path"], access_token=v["token"])
@@ -434,7 +435,7 @@ def check(url: str) -> dict[str, Any]:
         try:
             from google.cloud import bigquery
         except ImportError:
-            raise SourceUnavailable("BigQuery support is not installed: pip install 'murakumo[bigquery]'") from None
+            raise SourceUnavailable(f"BigQuery support is not installed: {install.hint('bigquery')}") from None
         try:
             if v.get("auth") == "service_account":
                 client = bigquery.Client.from_service_account_json(_key(v["key_file"]), project=v["project"])
@@ -454,7 +455,7 @@ def check(url: str) -> dict[str, Any]:
         try:
             from databricks import sql
         except ImportError:
-            raise SourceUnavailable("Databricks support is not installed: pip install 'murakumo[databricks]'") from None
+            raise SourceUnavailable(f"Databricks support is not installed: {install.hint('databricks')}") from None
         try:
             connection = sql.connect(server_hostname=v["host"], http_path=v["http_path"], access_token=v["token"])
         except Exception as exc:  # noqa: BLE001

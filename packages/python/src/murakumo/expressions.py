@@ -18,6 +18,7 @@ import sqlglot
 from sqlglot import exp
 from sqlglot.optimizer.annotate_types import annotate_types
 
+from murakumo import install
 from murakumo.generate.plan import EXPRESSION_DIALECT, _text_concat_arguments
 from murakumo.generate.targets import TARGETS
 from murakumo.importers.typemap import sql_to_logical
@@ -189,7 +190,7 @@ def preview_expression(
             "check": check.as_dict(),
             "columns": [],
             "rows": [],
-            "note": 'Previews run in DuckDB: install it with `pip install "murakumo[duckdb]"`.',
+            "note": f"Previews run in DuckDB: install it with `{install.hint('duckdb')}`.",
         }
     from murakumo.generate.sample import sample_rows
 

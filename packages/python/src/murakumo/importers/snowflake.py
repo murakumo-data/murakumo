@@ -30,6 +30,8 @@ from collections import defaultdict
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from murakumo import install
+
 SYSTEM_SCHEMAS = {"INFORMATION_SCHEMA"}
 
 
@@ -131,7 +133,7 @@ def connect(url: str = "snowflake://", **overrides: Any) -> Any:
     try:
         import snowflake.connector
     except ImportError:
-        raise SnowflakeUnavailable("Snowflake support is not installed: pip install 'murakumo[snowflake]'") from None
+        raise SnowflakeUnavailable(f"Snowflake support is not installed: {install.hint('snowflake')}") from None
     params = {**settings(url), **overrides}
     key = _key(params)
     with _OPEN_LOCK:

@@ -304,6 +304,7 @@ export type SignInForm = {
   signed_in: boolean
   from_environment: boolean // set up before, signing in with the usual environment variables
   extra: string
+  install?: string | null // the command that adds it, keeping the extras already installed; none when it is there
 }
 export type SignedIn = { user: string; role?: string; warehouse?: string | null; database: string; schemas: string[] }
 export type DynamicsTable = { entity_set: string; logical_name: string | null; label: string; custom: boolean; table: string }
