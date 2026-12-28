@@ -296,6 +296,23 @@ code {
   font-size: var(--text-sm);
 }
 
+/* When the bar is tight, cut the text short rather than run it under the search box. */
+.topbar__project strong,
+.topbar__project .muted {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.topbar__project .muted {
+  flex: 1 1 0; /* the count gives way first, then the project's name */
+  min-width: 0;
+}
+
+.topbar__project .logo,
+.topbar__project .chip {
+  flex: none;
+}
+
 .logo {
   display: inline-flex;
 }

@@ -295,6 +295,7 @@ columns, `code` and `label` (`key_column`, `value_column` rename them).
 - Databases fetch only rows past the latest value of `incremental_column`, which defaults to the
   raw table's watermark.
 - SFTP and folders copy each file once, by name, size and time.
+- S3 (a folder to read, or where files land) needs `murakumo[aws]`, and SFTP `murakumo[sftp]`.
 - Protobuf files hold length-delimited messages. Each message becomes a JSON record, with the
   field names as the .proto file writes them.
 - `murakumo import protobuf protos/ --source events` makes a raw table per message type, with

@@ -498,7 +498,8 @@ def aws_form(root: Path, source: str, section: dict[str, Any] | None) -> dict[st
         "secrets": secrets,
         "signed_in": bool(section),
         "from_environment": False,
-        "extra": "",
+        "extra": "aws",
+        "install": None if install.installed("boto3") else install.hint("aws"),
     }
 
 

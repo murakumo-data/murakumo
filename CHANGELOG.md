@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- S3, SFTP, Kafka, protobuf and MSK sources say how to add the package they miss with a command that
+  works for how Murakumo was installed; `pip install boto3` does nothing for a `uv tool` install.
+  New extras `aws` (S3 folders and landing) and `sftp`: newer Snowflake connectors no longer bring
+  boto3 along, so S3 sources need `murakumo[aws]`. The canvas's AWS sign-in says so when it is missing.
+- Saving a connection (or any section) works when the lists in `murakumo.yaml` are not indented
+  under their key; it stopped with a YAML parser error.
+- A `.proto` file with an unclosed quote no longer hangs the import.
+- The canvas's table count no longer runs under the search box in a narrower window.
+- Security updates in the development lock files: the Snowflake connector, dlt (which now uses
+  meteorjson in place of orjson), semver, sqlparse, soupsieve, Vite and cross-spawn.
+
 ## 1.5.7 (2026-12-03)
 
 - Installing what a feature needs no longer takes away what you had. The command Murakumo gave
