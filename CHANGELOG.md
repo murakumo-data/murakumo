@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.8 (2026-12-28)
 
 - S3, SFTP, Kafka, protobuf and MSK sources say how to add the package they miss with a command that
   works for how Murakumo was installed; `pip install boto3` does nothing for a `uv tool` install.
