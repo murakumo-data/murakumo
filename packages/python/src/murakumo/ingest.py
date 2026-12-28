@@ -282,7 +282,7 @@ def test(project: Project, source: str) -> list[str]:
             try:
                 import paramiko
             except ImportError:
-                raise IngestError("SFTP needs paramiko: pip install paramiko") from None
+                raise IngestError(f"SFTP needs paramiko: {install.hint('sftp')}") from None
             transport = paramiko.Transport((c.host, c.port))
             user = extract.secret(c.user_env, "the SFTP user")
             if c.key_file_env:

@@ -37,10 +37,14 @@ def _find(lines: list[str], key: str, start: int, end: int, indent: int) -> int 
 
 
 def _block_end(lines: list[str], start: int, indent: int) -> int:
-    """The line after the block that starts at ``start``: the next content line at or left of ``indent``."""
+    """The line after the block that starts at ``start``: the next content line at or left of
+    ``indent``. A list's items may sit at their key's own indent (``- name: x`` right under
+    ``sources:``), so those still belong to it."""
     end = start + 1
     while end < len(lines):
-        if _content(lines[end]) and _indent(lines[end]) <= indent:
+        line = lines[end]
+        item = _indent(line) == indent and re.match(r"-(\s|$)", line.lstrip(" "))
+        if _content(line) and _indent(line) <= indent and not item:
             break
         end += 1
     while end > start + 1 and not _content(lines[end - 1]):  # leave trailing blank lines and comments
@@ -99,6 +103,10 @@ def write_section(root: Path, path: tuple[str, ...], value: Any) -> Manifest:
     text = set_section(file.read_text(encoding="utf-8"), path, value)
     try:
         manifest = Manifest.model_validate(yaml.safe_load(text))
+    except yaml.YAMLError as exc:
+        raise ManifestEditError(
+            f"{MANIFEST_FILE} is laid out in a way Murakumo cannot change; edit {'.'.join(path)} by hand ({exc})"
+        ) from None
     except ValidationError as exc:
         problem = exc.errors()[0]
         where = ".".join(map(str, problem["loc"]))

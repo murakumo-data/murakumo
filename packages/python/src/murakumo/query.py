@@ -33,6 +33,7 @@ from uuid import UUID
 import sqlglot
 from sqlglot import exp
 
+from murakumo import install
 from murakumo.manifest import Warehouse
 from murakumo.project import Project
 
@@ -385,7 +386,8 @@ def _on_source(project: Project, name: str, query: str, timeout: int):
     try:
         import sqlalchemy
     except ImportError:
-        raise QueryError("Querying a source database needs SQLAlchemy: pip install sqlalchemy") from None
+        command = install.install_command([], ["sqlalchemy"])
+        raise QueryError(f"Querying a source database needs SQLAlchemy: {command}") from None
     engine = sqlalchemy.create_engine(url, pool_pre_ping=False)
     try:
         with engine.connect() as connection:

@@ -65,7 +65,7 @@ class ProtoMessage:
     comment: str | None = None
 
 
-_TOKEN = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"])*"|[A-Za-z_][\w.]*|\d+|[{}<>;=,\[\]()]|\S', re.S)
+_TOKEN = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|[A-Za-z_][\w.]*|\d+|[{}<>;=,\[\]()]|\S', re.S)
 
 
 def parse(text: str) -> dict[str, ProtoMessage]:

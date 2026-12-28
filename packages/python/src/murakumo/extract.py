@@ -1,6 +1,6 @@
 """Fetch new data from a source into the landing area, as files the load picks up.
 
-This file stands on its own: it imports nothing from Murakumo, so it runs wherever the platform
+This file stands on its own: it needs nothing from Murakumo, so it runs wherever the platform
 runs (a laptop, an Airflow worker, AWS Lambda, a Glue Python shell job). Murakumo copies it into
 ``generated/ingestion/python/extract.py`` with one settings file per source beside it
 (``sources/<source>.json``, written from murakumo.yaml), and runs it for ``murakumo ingest``.
@@ -51,6 +51,18 @@ USER_AGENT = "murakumo-extract/1"
 
 class ExtractError(Exception):
     pass
+
+
+def _missing(what: str, *packages: str, extra: str | None = None) -> ExtractError:
+    """The error for a package that is not installed, with the command that adds it. In the copy
+    that runs on its own that is pip; inside Murakumo it is the one that fits how Murakumo was
+    installed (pip cannot add to a ``uv tool`` environment)."""
+    command = f"pip install {' '.join(packages)}"
+    if __name__ == "murakumo.extract":
+        from murakumo import install
+
+        command = install.hint(extra) if extra else install.install_command([], list(packages))
+    return ExtractError(f"{what}: {command}")
 
 
 def secret(name: str | None, what: str) -> str:
@@ -112,7 +124,7 @@ class Landing:
             try:
                 import boto3  # type: ignore[import-not-found]
             except ImportError:
-                raise ExtractError("landing in S3 needs boto3: pip install boto3") from None
+                raise _missing("landing in S3 needs boto3", "boto3", extra="aws") from None
             self.client = boto3.client("s3", region_name=os.environ.get("AWS_REGION"))
             self.bucket, _, self.prefix = self.location.removeprefix("s3://").partition("/")
 
@@ -548,7 +560,7 @@ def aws_session(c: dict[str, Any]):
     try:
         import boto3  # type: ignore[import-not-found]
     except ImportError:
-        raise ExtractError("AWS needs boto3: pip install boto3") from None
+        raise _missing("AWS needs boto3", "boto3", extra="aws") from None
     a = c.get("aws") or {}
     region = a.get("region") or c.get("region") or os.environ.get("AWS_REGION") or os.environ.get("AWS_DEFAULT_REGION")
     options: dict[str, Any] = {"region_name": region} if region else {}
@@ -594,7 +606,7 @@ def yaml_rows(text: str, fileset: dict[str, Any]) -> list[dict[str, Any]]:
     try:
         import yaml  # type: ignore[import-untyped]
     except ImportError:
-        raise ExtractError("YAML files need PyYAML: pip install pyyaml") from None
+        raise _missing("YAML files need PyYAML", "pyyaml") from None
     data = yaml.safe_load(text)
     found = _at(data, fileset["records"]) if fileset.get("records") else data
     if isinstance(found, dict):
@@ -662,7 +674,7 @@ def extract_sftp(settings: dict[str, Any], landing: Landing, state: dict[str, An
     try:
         import paramiko  # type: ignore[import-not-found]
     except ImportError:
-        raise ExtractError("SFTP needs paramiko: pip install paramiko") from None
+        raise _missing("SFTP needs paramiko", "paramiko", extra="sftp") from None
     c = settings["connection"]
     transport = paramiko.Transport((c["host"], int(c.get("port", 22))))
     user = secret(c.get("user_env"), "the SFTP user")
@@ -722,7 +734,7 @@ def extract_database(settings: dict[str, Any], landing: Landing, state: dict[str
     try:
         import sqlalchemy  # type: ignore[import-not-found]
     except ImportError:
-        raise ExtractError("databases need sqlalchemy and the database's driver: pip install sqlalchemy") from None
+        raise _missing("databases need sqlalchemy and the database's driver", "sqlalchemy") from None
     c = settings["connection"]
     engine = sqlalchemy.create_engine(secret(c.get("url_env"), "the database URL"))
     done = {}
@@ -763,7 +775,7 @@ def _snowflake_connection(c: dict[str, Any]):
     try:
         import snowflake.connector  # type: ignore[import-not-found]
     except ImportError:
-        raise ExtractError("Snowflake needs its connector: pip install snowflake-connector-python") from None
+        raise _missing("Snowflake needs its connector", "snowflake-connector-python", extra="snowflake") from None
     import warnings
 
     # Newer connectors warn that a logout default will change; it does not affect reading rows.
@@ -881,7 +893,9 @@ def _messages_module(proto: str):
         import grpc_tools  # type: ignore[import-not-found]
         from grpc_tools import protoc  # type: ignore[import-not-found]
     except ImportError:
-        raise ExtractError("protobuf needs protobuf and grpcio-tools: pip install protobuf grpcio-tools") from None
+        raise _missing(
+            "protobuf needs protobuf and grpcio-tools", "protobuf", "grpcio-tools", extra="protobuf"
+        ) from None
     import importlib.util
 
     if not proto_path.is_file():
@@ -1040,7 +1054,7 @@ def kafka_consumer(c: dict[str, Any], group: str, **options: Any):
     try:
         from kafka import KafkaConsumer  # type: ignore[import-not-found]
     except ImportError:
-        raise ExtractError("Kafka needs kafka-python: pip install kafka-python") from None
+        raise _missing("Kafka needs kafka-python", "kafka-python", extra="kafka") from None
     settings: dict[str, Any] = {
         "bootstrap_servers": c["bootstrap_servers"].split(","),
         "security_protocol": c.get("security_protocol", "PLAINTEXT"),
@@ -1065,8 +1079,8 @@ class _MskToken:
         try:
             from aws_msk_iam_sasl_signer import MSKAuthTokenProvider  # type: ignore[import-not-found]
         except ImportError:
-            raise ExtractError(
-                "MSK IAM needs aws-msk-iam-sasl-signer-python: pip install aws-msk-iam-sasl-signer-python"
+            raise _missing(
+                "MSK IAM needs aws-msk-iam-sasl-signer-python", "aws-msk-iam-sasl-signer-python", extra="msk"
             ) from None
         self.provider = MSKAuthTokenProvider
         a = c.get("aws") or {}
