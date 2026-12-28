@@ -96,6 +96,23 @@ dev = [
     "uvicorn>=0.32",
 ]
 
+[tool.uv]
+# The oldest warehouse packages uv.lock may use. Without these, an update that one adapter does not
+# support yet is "solved" by going back to old adapters. Only the lock file is affected, not what
+# users install. Raise them as the lock moves on.
+constraint-dependencies = [
+    "databricks-sql-connector>=4.9",
+    "dbt-bigquery>=1.12",
+    "dbt-core>=1.12",
+    "dbt-databricks>=1.13",
+    "dbt-fabric>=1.12",
+    "dbt-postgres>=1.11",
+    "dbt-redshift>=1.11",
+    "dbt-snowflake>=1.12",
+    "dbt-synapse>=1.8.2",
+    "snowflake-connector-python>=5.4",
+]
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/murakumo"]
 

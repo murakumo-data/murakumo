@@ -39,12 +39,9 @@ jobs:
   install-script:
     # The script murakumo.sh serves (website/home/install.sh): lint it, then install with it on a
     # clean runner, as a new user would, and run the command it installed.
-    name: Install script (${{ matrix.os }})
-    strategy:
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
+    name: Install script (ubuntu-latest)
+    runs-on: ubuntu-latest
+    steps: &install-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -58,6 +55,13 @@ jobs:
           "$bin/murakumo" --version
           "$bin/murakumo" init "$RUNNER_TEMP/demo" --yes
           "$bin/murakumo" validate "$RUNNER_TEMP/demo"
+
+  install-script-macos:
+    # The same on a Mac. Publishing does not wait for it: a Mac runner can take longer to come than
+    # GitHub waits for one, which cancelled the job and left the site unpublished.
+    name: Install script (macos-latest)
+    runs-on: macos-latest
+    steps: *install-steps
 
   deploy:
     name: Publish to GitHub Pages

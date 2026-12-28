@@ -21,6 +21,20 @@ resolution-markers = [
     "python_full_version < '3.11.5' and sys_platform != 'emscripten' and sys_platform != 'win32'",
 ]
 
+[manifest]
+constraints = [
+    { name = "databricks-sql-connector", specifier = ">=4.9" },
+    { name = "dbt-bigquery", specifier = ">=1.12" },
+    { name = "dbt-core", specifier = ">=1.12" },
+    { name = "dbt-databricks", specifier = ">=1.13" },
+    { name = "dbt-fabric", specifier = ">=1.12" },
+    { name = "dbt-postgres", specifier = ">=1.11" },
+    { name = "dbt-redshift", specifier = ">=1.11" },
+    { name = "dbt-snowflake", specifier = ">=1.12" },
+    { name = "dbt-synapse", specifier = ">=1.8.2" },
+    { name = "snowflake-connector-python", specifier = ">=5.4" },
+]
+
 [[package]]
 name = "agate"
 version = "1.9.1"
