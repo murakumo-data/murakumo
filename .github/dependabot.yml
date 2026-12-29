@@ -25,6 +25,11 @@ updates:
     schedule: { interval: weekly }
     cooldown: { default-days: 7 }
     open-pull-requests-limit: 3
+    # dbt-databricks needs pydantic below 2.13, and asking for a newer one stops the whole group.
+    # This holds back pydantic's security updates too: remove it once dbt-databricks allows 2.13.
+    ignore:
+      - dependency-name: pydantic
+        versions: [">=2.13"]
     groups:
       python-security:
         applies-to: security-updates
